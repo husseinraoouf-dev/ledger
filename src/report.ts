@@ -18,16 +18,11 @@ function describeEvent(outcome: EventOutcome, currencyOf: (id: string) => Curren
         ? `${event._tag.toUpperCase()} ${event.authId} ${event.currency} ${event.amount}`
         : `${event._tag.toUpperCase()} ${event.currency} ${event.amount}`;
   const late = outcome.late ? `  (late: listed for Day ${event.day})` : '';
-  const moved = outcome.entries.find((e) => e.requestedValueDay !== undefined);
-  const locked =
-    moved === undefined
-      ? ''
-      : `  (value Day ${moved.requestedValueDay} is locked: booked value Day ${moved.valueDay})`;
   const parts =
     outcome.entries.length > 1
       ? `  as ${outcome.entries.map((e) => format(e.amount, currencyOf(e.account))).join(' + ')}`
       : '';
-  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}${locked}`;
+  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}`;
 }
 
 export function describeError(error: EngineError): string {
@@ -48,8 +43,8 @@ export function describeError(error: EngineError): string {
       return `cannot reverse ${error.target}: ${error.reason}`;
     case 'AlreadyReversed':
       return `${error.target} was already reversed by ${error.by}`;
-    case 'BackValueNotApproved':
-      return `${error.eventId} is value-dated Day ${error.valueDay}, ${error.bookingDay - error.valueDay} days back, without the required second approval; nothing posted`;
+    case 'BackValueBeyondLimit':
+      return `${error.eventId} is value-dated Day ${error.valueDay}, ${error.bookingDay - error.valueDay} days back, beyond the ${error.backValueDays}-day limit, without a second approval; nothing posted`;
     case 'ValueDateInFuture':
       return `${error.eventId} is value-dated Day ${error.valueDay}, after its booking day ${error.bookingDay}`;
     case 'OutsideWindow':
@@ -115,16 +110,15 @@ function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>)
   const lines: string[] = [];
   for (const x of report.backValued) {
     const c = currencyOf(x.account);
-    const back = x.bookingDay - x.requestedValueDay;
-    const moved = x.valueDay === x.requestedValueDay ? '' : `, booked value Day ${x.valueDay}`;
+    const back = x.bookingDay - x.valueDay;
     const approval =
       x.approval !== undefined
         ? `approved by ${x.approval.approvedBy} (${x.approval.reason})`
-        : x.needsApproval
-          ? 'NO SECOND APPROVAL (flagged)'
-          : 'within the approval threshold';
+        : x.beyondLimit
+          ? 'beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)'
+          : 'within the limit';
     lines.push(
-      `  ${x.event.id.padEnd(4)} ${x.account}  ${format(x.amount, c)}  value Day ${x.requestedValueDay}${moved}, ${back} day${back === 1 ? '' : 's'} back  ${approval}`,
+      `  ${x.event.id.padEnd(4)} ${x.account}  ${format(x.amount, c)}  value Day ${x.valueDay}, ${back} day${back === 1 ? '' : 's'} back  ${approval}`,
     );
     for (const d of x.decisions) {
       lines.push(

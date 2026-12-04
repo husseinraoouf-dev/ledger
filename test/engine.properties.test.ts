@@ -195,32 +195,3 @@ describe('Engine: reversal property', () => {
     runs,
   );
 });
-
-describe('Engine: back-value horizon property', () => {
-  it.effect.prop(
-    'a day never changes once it is locked',
-    { s: steps(), horizon: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })) },
-    ({ s, horizon }) =>
-      Effect.gen(function* () {
-        const engine = new Engine({ ...config, backValueHorizon: horizon });
-        const lockedAt = new Map<number, number>();
-        const check = () => {
-          for (let d = 1; d < engine.firstOpenDay(); d++) {
-            const now = engine.ledger.closing(ACC, d);
-            const first = lockedAt.get(d);
-            if (first === undefined) lockedAt.set(d, now);
-            else expect({ day: d, closing: now }).toEqual({ day: d, closing: first });
-          }
-        };
-        for (const event of toEvents(s)) {
-          yield* Effect.result(engine.submit(event));
-          check();
-        }
-        while (!engine.closed) {
-          engine.closeDay();
-          if (!engine.closed) check();
-        }
-      }),
-    runs,
-  );
-});

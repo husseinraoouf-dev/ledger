@@ -14,13 +14,10 @@ export const config: EngineConfig = {
   overdraftFee: { AED: 2_500 }, // AED 25.00
   dailyInterest: { numerator: 4, denominator: 10_000 }, // 0.04% per day
   lastDay: 6,
-  // The stream itself value-dates E9 four days back (Day 6 -> Day 2), so 4 is the
-  // smallest horizon that leaves every event where the stream puts it. See NUMBERS.md.
-  backValueHorizon: 4,
-  // Every back-valued entry needs a second approval. The stream carries none, so
-  // the control runs in 'report' mode: E7, E9 and E10 are booked and flagged.
-  // 'enforce' would reject all three. See NUMBERS.md and AMBIGUITIES.md.
-  backValueControl: { approvalBeyondDays: 0, mode: 'report' },
+  // Any back-valued entry is beyond the limit and needs a second approval. The
+  // stream carries none, so the limit runs as 'override': E7, E9 and E10 are
+  // posted and flagged. 'error' would reject all three. See NUMBERS.md.
+  backValueControl: { backValueDays: 0, beyondLimit: 'override' },
 };
 
 export const events: ReadonlyArray<Event> = [

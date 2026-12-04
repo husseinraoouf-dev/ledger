@@ -335,3 +335,22 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   - 87 tests.
 
 **19:55 — Docs for the control.** README output table (the new report section), NUMBERS (threshold 0 and why 'report' mode for the replay), AMBIGUITIES items 38 (the control on a stream with no approvals) and 39 (how far "decisions it would have flipped" recomputes: first order, and why).
+
+**20:30 — Removed the clamping horizon; the back-valuation control is now a back-value limit.** Checked how real cores handle back-dated entries before going further (sources in the next docs commit):
+
+- **Oracle FLEXCUBE** has a "Back Value Days" limit in calendar days. Beyond it, the bank chooses Error (blocked), Override (posted, override logged) or Ignore (no check).
+- **No system I found moves an entry's value date.** My horizon did exactly that: it moved an entry dated into a locked period to the first open day. That quietly changed the economics (the "half the horizon" case lost the customer 0.25 of interest), and it duplicated what the control should do.
+
+The changes:
+
+- **Removed** `backValueHorizon`, `firstOpenDay`, `requestedValueDay` on entries, the "locked" line in the report, three unit tests and the locked-day property.
+- **`backValueControl` is now `{ backValueDays, beyondLimit: 'error' | 'override' | 'ignore' }`**, matching FLEXCUBE's three modes:
+  - within the limit, an entry posts normally;
+  - beyond it, a second approval lets it through;
+  - without approval, 'error' rejects it (`BackValueBeyondLimit`), 'override' posts and flags it, and 'ignore' doesn't check.
+  - The value date is never moved.
+- **Spec's config:** `{ backValueDays: 0, beyondLimit: 'override' }`, the same behaviour as the former 'report' mode. The replay changed only in the flag wording (`beyond limit: OVERRIDE, NO SECOND APPROVAL`); every number is identical.
+- New test: 'override' posts and flags, 'ignore' posts and doesn't check, and both keep the value date. 84 tests.
+- Benchmark: dropped the horizon cases.
+
+The horizon's other job, bounding the work at each close, moves to the next commit, done the way the cores do it: recheck only from the earliest value day actually touched.

@@ -27,7 +27,7 @@ import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
 import {
   AlreadyReversed,
-  BackValueNotApproved,
+  BackValueBeyondLimit,
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
@@ -55,22 +55,19 @@ export interface EngineConfig {
   readonly dailyInterest: { readonly numerator: number; readonly denominator: number };
   readonly lastDay: Day;
   /**
-   * How many days back an entry may be value-dated. Older value days are a
-   * locked period: an entry asking for one is booked on the earliest open day
-   * instead, with the day it asked for kept on the entry. Locked days never
-   * change, so each close only re-checks the open days. Unset: nothing locks.
-   */
-  readonly backValueHorizon?: number;
-  /**
-   * The back-valuation control. Entries value-dated more than `approvalBeyondDays`
-   * before their booking day need a second approval (`event.approval`).
-   * 'enforce' rejects them without one; 'report' books them and flags them.
-   * Either way each back-valued entry goes on the day's exception report, with
-   * the authorization decisions it would have changed. Unset: no control.
+   * The back-valuation control, shaped like a core banking "back value days"
+   * limit. An entry may be value-dated up to `backValueDays` before its booking
+   * day as normal. Beyond that it needs a second approval (`event.approval`):
+   * - 'error':    rejected without one (BackValueBeyondLimit), nothing posted;
+   * - 'override': posted without one, and the override is flagged for review;
+   * - 'ignore':   no check.
+   * The value date is never moved. Every back-valued entry goes on the day's
+   * exception report, with the authorization decisions it would have changed.
+   * Unset: no control and no report.
    */
   readonly backValueControl?: {
-    readonly approvalBeyondDays: number;
-    readonly mode: 'enforce' | 'report';
+    readonly backValueDays: number;
+    readonly beyondLimit: 'error' | 'override' | 'ignore';
   };
 }
 
@@ -89,14 +86,14 @@ export interface DecisionImpact {
 export interface BackValueException {
   readonly event: Event;
   readonly account: AccountId;
-  readonly requestedValueDay: Day;
   readonly valueDay: Day;
   readonly bookingDay: Day;
   /** Net amount of the event's entries. */
   readonly amount: Minor;
-  /** Undefined: booked without a second approval (only possible in 'report' mode). */
+  /** The second approval, if the event carried one. */
   readonly approval?: Approval;
-  readonly needsApproval: boolean;
+  /** Beyond the back-value limit, and the limit is checked ('error' or 'override'). */
+  readonly beyondLimit: boolean;
   readonly decisions: ReadonlyArray<DecisionImpact>;
 }
 
@@ -256,20 +253,6 @@ export class Engine {
     return Effect.succeed(account);
   }
 
-  /** Earliest value day still open for entries booked on `today`. */
-  firstOpenDay(today: Day = this.#day): Day {
-    const horizon = this.#config.backValueHorizon;
-    return horizon === undefined ? FIRST_DAY : Math.max(FIRST_DAY, today - horizon);
-  }
-
-  /** The value day an event's entries are booked with, moved out of a locked period if needed. */
-  #valueDating(event: Event): { valueDay: Day; requestedValueDay?: Day } {
-    const open = this.firstOpenDay();
-    return event.valueDay >= open
-      ? { valueDay: event.valueDay }
-      : { valueDay: open, requestedValueDay: event.valueDay };
-  }
-
   #apply(event: Event): Effect.Effect<Applied, EngineError> {
     const bookingDay = this.#day;
     if (event.valueDay > bookingDay) {
@@ -279,13 +262,18 @@ export class Engine {
     }
     const control = this.#config.backValueControl;
     if (
-      control?.mode === 'enforce' &&
+      control?.beyondLimit === 'error' &&
       event._tag !== 'Authorization' &&
-      bookingDay - event.valueDay > control.approvalBeyondDays &&
+      bookingDay - event.valueDay > control.backValueDays &&
       event.approval === undefined
     ) {
       return Effect.fail(
-        new BackValueNotApproved({ eventId: event.id, valueDay: event.valueDay, bookingDay }),
+        new BackValueBeyondLimit({
+          eventId: event.id,
+          valueDay: event.valueDay,
+          bookingDay,
+          backValueDays: control.backValueDays,
+        }),
       );
     }
     switch (event._tag) {
@@ -320,7 +308,7 @@ export class Engine {
           kind,
           amount: sign * part,
           bookingDay: this.#day,
-          ...this.#valueDating(event),
+          valueDay: event.valueDay,
           source: event.id,
         }),
       );
@@ -361,7 +349,7 @@ export class Engine {
         kind: 'SETTLEMENT',
         amount: -amount,
         bookingDay: this.#day,
-        ...this.#valueDating(event),
+        valueDay: event.valueDay,
         source: event.id,
       });
       this.authorizations.recordSettlement(event.authId, amount, this.#day);
@@ -392,12 +380,11 @@ export class Engine {
       }
       // A reversal can't count before the entry it undoes: on the days in between
       // it would be a credit (or debit) with nothing to cancel.
-      const dating = this.#valueDating(event);
-      if (dating.valueDay < target.valueDay) {
+      if (event.valueDay < target.valueDay) {
         return yield* Effect.fail(
           new ReversalTargetInvalid({
             target: event.target,
-            reason: `value Day ${dating.valueDay} is before the target's value Day ${target.valueDay}`,
+            reason: `value Day ${event.valueDay} is before the target's value Day ${target.valueDay}`,
           }),
         );
       }
@@ -411,7 +398,7 @@ export class Engine {
         kind: 'REVERSAL',
         amount: -target.amount,
         bookingDay: this.#day,
-        ...dating,
+        valueDay: event.valueDay,
         source: event.id,
         reverses: target.id,
       });
@@ -428,7 +415,7 @@ export class Engine {
     const first = outcome.entries[0];
     if (control === undefined || first === undefined) return;
     const { event } = outcome;
-    if (event.valueDay >= first.bookingDay) return;
+    if (first.valueDay >= first.bookingDay) return;
     const amount = outcome.entries.reduce((sum, e) => sum + e.amount, 0);
     const decisions = this.authorizations
       .all()
@@ -449,12 +436,13 @@ export class Engine {
     this.#backValued.push({
       event,
       account: first.account,
-      requestedValueDay: event.valueDay,
       valueDay: first.valueDay,
       bookingDay: first.bookingDay,
       amount,
       ...(event.approval === undefined ? {} : { approval: event.approval }),
-      needsApproval: first.bookingDay - event.valueDay > control.approvalBeyondDays,
+      beyondLimit:
+        control.beyondLimit !== 'ignore' &&
+        first.bookingDay - first.valueDay > control.backValueDays,
       decisions,
     });
   }
@@ -490,9 +478,7 @@ export class Engine {
     //    balance including the interest credit. A fee on a negative day can't
     //    change any interest (that day earns 0 either way), so nothing loops.
     // Before the last day nothing posts after step 1, so the order is the same.
-    // Only open days are re-checked: nothing can land in a locked one.
-    const open = this.firstOpenDay(today);
-    const fees = this.#assessFees(account, today, open, today - 1);
+    const fees = this.#assessFees(account, today, FIRST_DAY, today - 1);
     const interest = this.#accrueInterest(account, today);
     const capitalized =
       today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
@@ -597,7 +583,7 @@ export class Engine {
       recorded.push(frozen);
     };
     // Past days first: a back-valued entry may have changed what they earned.
-    for (let d = this.firstOpenDay(today); d < today; d++) {
+    for (let d = FIRST_DAY; d < today; d++) {
       const delta = this.dailyInterest(account.id, d) - this.#interestRecordedFor(account.id, d);
       if (delta !== 0) {
         record({
@@ -649,8 +635,7 @@ export class Engine {
       this.#reported.set(account, reported);
     }
     const restated: Restatement[] = [];
-    // Locked days can't have changed since they were last reported.
-    for (let d = this.firstOpenDay(today); d <= today; d++) {
+    for (let d = FIRST_DAY; d <= today; d++) {
       const after = this.ledger.balance(account, { valueDay: d });
       const before = reported.get(d);
       if (before !== undefined && before !== after) restated.push({ valueDay: d, before, after });

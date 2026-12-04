@@ -599,88 +599,75 @@ describe('Engine: restatements', () => {
   );
 });
 
-describe('Engine: back-value horizon', () => {
-  const locking: EngineConfig = { ...config, backValueHorizon: 2 };
-
-  it.effect('an entry dated into a locked period is booked on the first open day', () =>
-    Effect.gen(function* () {
-      const engine = new Engine(locking);
-      yield* engine.submit(credit('C1', 1, '100.00'));
-      // On Day 5 with a 2-day horizon, Days 1-2 are locked; Day 3 is the first open day.
-      const outcome = yield* engine.submit(debit('D1', 5, '40.00', 1));
-      expect(engine.firstOpenDay()).toBe(3);
-      expect(outcome.entries[0]).toMatchObject({ valueDay: 3, requestedValueDay: 1 });
-      // Locked days keep their balance; the debit counts from Day 3.
-      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(10_000);
-      expect(engine.ledger.balance('ACC-001', { valueDay: 3 })).toBe(6_000);
-    }),
-  );
-
-  it.effect('within the horizon nothing moves, and no requested day is recorded', () =>
-    Effect.gen(function* () {
-      const engine = new Engine(locking);
-      yield* engine.submit(credit('C1', 1, '100.00'));
-      const outcome = yield* engine.submit(debit('D1', 5, '40.00', 3));
-      expect(outcome.entries[0]?.valueDay).toBe(3);
-      expect(outcome.entries[0]?.requestedValueDay).toBeUndefined();
-    }),
-  );
-
-  it.effect('a reversal into a locked period undoes the entry only from the first open day', () =>
-    Effect.gen(function* () {
-      const engine = new Engine(locking);
-      yield* engine.submit(credit('C1', 1, '1000.00'));
-      yield* engine.submit(debit('D1', 3, '100.00', 2));
-      // Day 5: Day 2 is locked, so the reversal lands on Day 3. Day 2 keeps the debit.
-      yield* engine.submit(reverse('R1', 5, 'D1', 2));
-      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(90_000);
-      expect(engine.ledger.balance('ACC-001', { valueDay: 3 })).toBe(100_000);
-    }),
-  );
-});
-
 describe('Engine: back-valuation control', () => {
   const enforcing: EngineConfig = {
     ...config,
-    backValueControl: { approvalBeyondDays: 1, mode: 'enforce' },
+    backValueControl: { backValueDays: 1, beyondLimit: 'error' },
   };
 
-  it.effect('enforce: a back-valued entry beyond the threshold without approval is rejected', () =>
+  it.effect(
+    'error: beyond the limit without a second approval, rejected; the value date is never moved',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(enforcing);
+        yield* engine.submit(credit('C1', 1, '100.00'));
+        const error = yield* Effect.flip(engine.submit(debit('D1', 4, '40.00', 2)));
+        expect(error).toMatchObject({
+          _tag: 'BackValueBeyondLimit',
+          valueDay: 2,
+          bookingDay: 4,
+          backValueDays: 1,
+        });
+        expect(engine.ledger.find('D1')).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    'error: within the limit, or with a second approval, it is posted on its own value day',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(enforcing);
+        yield* engine.submit(credit('C1', 1, '100.00'));
+        yield* engine.submit(debit('D1', 4, '10.00', 3)); // 1 day back: within the limit
+        yield* engine.submit({
+          ...debit('D2', 4, '20.00', 2),
+          approval: { approvedBy: 'ops-checker-7', reason: 'BANK_ERROR' },
+        });
+        expect(engine.ledger.find('D1')?.valueDay).toBe(3);
+        expect(engine.ledger.find('D2')?.valueDay).toBe(2);
+        const report = engine.closeDay();
+        expect(
+          report.backValued.map((x) => [x.event.id, x.beyondLimit, x.approval?.reason]),
+        ).toEqual([
+          ['D1', false, undefined],
+          ['D2', true, 'BANK_ERROR'],
+        ]);
+      }),
+  );
+
+  it.effect('override posts and flags; ignore posts and does not check', () =>
     Effect.gen(function* () {
-      const engine = new Engine(enforcing);
-      yield* engine.submit(credit('C1', 1, '100.00'));
-      const error = yield* Effect.flip(engine.submit(debit('D1', 4, '40.00', 2)));
-      expect(error).toMatchObject({ _tag: 'BackValueNotApproved', valueDay: 2, bookingDay: 4 });
-      expect(engine.ledger.find('D1')).toBeUndefined();
+      for (const [beyondLimit, flagged] of [
+        ['override', true],
+        ['ignore', false],
+      ] as const) {
+        const engine = new Engine({
+          ...config,
+          backValueControl: { backValueDays: 1, beyondLimit },
+        });
+        yield* engine.submit(credit('C1', 1, '100.00'));
+        yield* engine.submit(debit('D1', 4, '40.00', 2)); // 2 days back, no approval
+        expect(engine.ledger.find('D1')?.valueDay).toBe(2); // never moved
+        expect(engine.closeDay().backValued.map((x) => x.beyondLimit)).toEqual([flagged]);
+      }
     }),
   );
 
-  it.effect('enforce: within the threshold, or with a second approval, it is booked', () =>
-    Effect.gen(function* () {
-      const engine = new Engine(enforcing);
-      yield* engine.submit(credit('C1', 1, '100.00'));
-      yield* engine.submit(debit('D1', 4, '10.00', 3)); // 1 day back: within the threshold
-      yield* engine.submit({
-        ...debit('D2', 4, '20.00', 2),
-        approval: { approvedBy: 'ops-checker-7', reason: 'BANK_ERROR' },
-      });
-      expect(engine.ledger.find('D1')?.valueDay).toBe(3);
-      expect(engine.ledger.find('D2')?.valueDay).toBe(2);
-      const report = engine.closeDay();
-      expect(
-        report.backValued.map((x) => [x.event.id, x.needsApproval, x.approval?.reason]),
-      ).toEqual([
-        ['D1', false, undefined],
-        ['D2', true, 'BANK_ERROR'],
-      ]);
-    }),
-  );
-
-  it.effect('report: a decision the back-valued entry would flip is listed, others are not', () =>
+  it.effect('override: a decision the back-valued entry would flip is listed, others are not', () =>
     Effect.gen(function* () {
       const engine = new Engine({
         ...config,
-        backValueControl: { approvalBeyondDays: 0, mode: 'report' },
+        backValueControl: { backValueDays: 0, beyondLimit: 'override' },
       });
       yield* engine.submit(credit('C1', 1, '100.00'));
       yield* engine.submit(authorize('A1', 2, 'Auth-1', '80.00')); // approved, 20.00 left

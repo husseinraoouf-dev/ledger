@@ -63,7 +63,7 @@ describe('Full stream replay', () => {
         const flagged = reports.map((r) =>
           r.backValued.map((x) => ({
             id: x.event.id,
-            back: x.bookingDay - x.requestedValueDay,
+            back: x.bookingDay - x.valueDay,
             approved: x.approval !== undefined,
             flips: x.decisions.map((d) => d.authId),
           })),
