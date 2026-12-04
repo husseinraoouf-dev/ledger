@@ -126,3 +126,16 @@ Every number matches the hand calculation from the design discussion, except the
 - **After Day 6:** a final view of every day as now known (closing, net fees, interest), and the capitalized totals.
 - **Removed the engine's `detail` strings.** They printed raw minor units ("25000"). The report now builds those lines from the structured data instead.
 - Checked the output by eye against the hand calculation. It matches, including Auth-B's decline line: −155.00 − 90.00 = −245.00.
+
+**10:34 — One test per acceptance criterion.** `test/criteria.test.ts` names each criterion with its verdict, so the test output reads as the review:
+
+- **1 ACCEPTED:** Day 2 = −370.00 at the end of Day 5, before Day 5's close assesses any fee.
+- **2 REFUSED:** E7 causes fees on value Days 2, 4 and 5, not one.
+- **3 ACCEPTED:** the Auth-A settlement posts.
+- **4 ACCEPTED:** the Auth-Z settlement is rejected and nothing is posted.
+- **5 ACCEPTED, but vacuous:** the rule holds (shown with Auth-A: the ledger stays 250.00, available drops to 50.00), but Auth-B is declined, so its premise never happens.
+- **6 REFUSED:** after E9 the balances net back to their pre-E7 values, and fees net to zero under our refund policy. But E7, the three fees and their refunds stay on record, and Auth-B, declined because of E7, stays declined.
+- **7 REFUSED:** the instalments are 3.334 + 3.333 + 3.333 = 10.000; three times 3.334 would be 10.002.
+- **8 REFUSED:** the interest journal equals the capitalized credit (1.03 AED, 0.008 BHD), so there is no remainder to discard.
+
+Refused criteria assert what the ledger does instead. The reasons go in REJECTED.md.
