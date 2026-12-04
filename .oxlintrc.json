@@ -22,7 +22,7 @@
     "vitest/no-standalone-expect": [
       "error",
       {
-        "additionalTestBlockFunctions": ["it.effect"]
+        "additionalTestBlockFunctions": ["it.effect", "it.prop", "it.effect.prop"]
       }
     ],
     "consistent-return": "off"

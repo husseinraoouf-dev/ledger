@@ -178,3 +178,16 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - **Interest:** 0.00 and −100.00 earn nothing; 25.00 earns 0.01.
 - **Checked each test by breaking the code on purpose.** Changing the fee rule to `<= 0` makes the new fee test fail, plus three others, because the BHD account sitting at 0.000 would then need a fee. For interest, the check showed my first draft was useless. Exactly 0.00 earns 0 under `> 0` and `>= 0` alike, and −0.01 × 0.04% rounds to 0 too, so no mutation could make that test fail. Rewrote it around a −100.00 day, which would accrue −0.04 without the guard; with the guard removed, the test now fails. The 0.00 line stays, with a comment saying it documents the rule and can't discriminate.
 - Updated NUMBERS.md to say exactly that.
+
+**16:10 — Property tests for the money module, and a bug they found.** `test/money.properties.test.ts`, using `it.prop` from `@effect/vitest` with inputs generated from Schemas by Effect's built-in `Arbitrary`. No new dependency.
+
+- **Properties:**
+  - `split` conserves the total, its shares differ by at most one unit, and the larger shares come first.
+  - `divRoundHalfUp` matches a BigInt reference for every safe numerator and divisor, and is never more than half a unit from the exact quotient.
+  - `parse(format(x)) = x`; `format` prints exactly the currency's decimal places; one decimal place too many is refused.
+- **The bug.** The first run was all green. A brute-force check I ran alongside (2 million cases near `Number.MAX_SAFE_INTEGER`) then found `divRoundHalfUp` wrong in 489 of them: `floor((2n + d) / 2d)` loses precision once `2n + d` passes 2^53. Uniformly random inputs almost never land there, so I added a property aimed at the top of the safe range (2,000 runs). It failed and shrank to the smallest case: `divRoundHalfUp(MAX_SAFE_INTEGER, 1)` returned 2^53. On the next run the general property happened to hit it too (shrunk to n = −8444249301319660, d = 7).
+- **Fix:** quotient and remainder (`n % d`, then `(n − r) / d`), rounding up when `r >= d − r`. Every step is exact for safe integers. All properties pass and the brute-force check finds 0 failures. It never affected the event stream: the largest numerator there is 65000 × 4.
+- **`split` has the same `Math.floor(a / b)` shape,** so I checked it the same way. Its targeted property passes 6,000 cases, and it should: dividing two safe integers gives a float error smaller than the distance to the next integer. Only the `2n + d` intermediate left the safe range. The targeted property stays as a guard.
+- **Seeds:** left random, so each run explores new inputs. A failure prints its shrunk input and a replay token that reproduces it exactly. A fixed seed would re-test the same 100 cases forever; this bug was found only because the inputs changed between runs.
+- **Lint:** registered `it.prop` and `it.effect.prop` as test blocks for `vitest/no-standalone-expect`, and moved the BigInt reference function to module scope.
+- NUMBERS.md now describes the new formula and records the old one.

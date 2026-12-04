@@ -54,7 +54,8 @@ Nothing in the stream lands exactly on 0.00, so each boundary has its own test: 
 
 ### Rounding: half-up (ties away from zero), in integers
 
-- `divRoundHalfUp(n, d) = floor((2n + d) / (2d))`, all integer arithmetic. Example: Day 4's interest is 46500 × 4 / 10000 = 18.6 fils, computed as floor((372000 + 10000) / 20000) = 19, which is 0.19.
+- `divRoundHalfUp(n, d)`: take the quotient q and remainder r of |n| / d, and round up when r ≥ d − r (at least half). All integer arithmetic, exact for every safe integer. Example: Day 4's interest is 46500 × 4 / 10000 = 186000 / 10000, which gives q = 18 and r = 6000 ≥ 4000, so 19 fils = 0.19.
+- The first version computed floor((2n + d) / 2d). That is the same formula on paper, but it is off by one once 2n + d passes 2^53, the limit of exact integers in a JavaScript number. A property test found it (see [WORKLOG.md](WORKLOG.md)); no amount in this stream comes anywhere near that limit.
 - **Why half-up and not half-even (banker's rounding)?** The rules don't name a mode. Half-up is the common convention for customer-facing amounts and is what a customer checking by hand would expect. Half-even removes a small upward bias over millions of roundings, which matters for a bank's books at scale, not for one account over six days.
 - **Does the choice change anything here?** No. A tie needs a fractional part of exactly .5 fil. The raw daily accruals in this stream are 10, 10, 26, 18.6, 18.6, 18.6 and 0.2 fils for AED, and 4 for BHD, so none is a tie. Both modes give identical numbers. This is stated so nobody has to take it on trust: the test for `divRoundHalfUp` includes explicit tie cases.
 - **Only interest is ever rounded.** Every other amount comes in at currency precision, and the instalment split is exact (below).

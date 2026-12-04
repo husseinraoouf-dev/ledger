@@ -70,8 +70,15 @@ export function divRoundHalfUp(numerator: number, denominator: number): number {
   if (denominator <= 0) throw new RangeError('denominator must be positive');
   const sign = numerator < 0 ? -1 : 1;
   const n = Math.abs(numerator);
-  // floor((2n + d) / 2d) == floor(n/d + 1/2), i.e. round half up, without floats.
-  return sign * Math.floor((2 * n + denominator) / (2 * denominator));
+  // Quotient and remainder, both exact for safe integers: n - r is a multiple
+  // of d, so the division has an exact integer result. Round up when the
+  // remainder is at least half the divisor (r >= d - r avoids computing 2r,
+  // which could leave the safe range). An earlier version computed
+  // floor((2n + d) / 2d), which is off by one once 2n + d passes 2^53;
+  // test/money.properties.test.ts found it.
+  const r = n % denominator;
+  const q = (n - r) / denominator;
+  return sign * (r >= denominator - r ? q + 1 : q);
 }
 
 /**
