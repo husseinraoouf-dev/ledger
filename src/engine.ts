@@ -6,6 +6,7 @@
 // restates the past like any other back-valued entry.
 
 import { Effect, Result } from 'effect';
+import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
 import {
   CurrencyMismatch,
   type LedgerError,
@@ -24,7 +25,7 @@ export interface EngineConfig {
 
 export type EngineError = LedgerError | InvalidAmount;
 
-export type EventStatus = 'BOOKED' | 'REJECTED';
+export type EventStatus = 'BOOKED' | 'APPROVED' | 'DECLINED' | 'SETTLED' | 'REJECTED';
 
 export interface EventOutcome {
   readonly event: Event;
@@ -41,17 +42,21 @@ type Applied = Omit<EventOutcome, 'late'>;
 export interface AccountDayReport {
   readonly account: Account;
   readonly closing: Minor;
+  readonly activeHolds: Minor;
+  readonly available: Minor;
 }
 
 export interface DayReport {
   readonly day: Day;
   readonly events: ReadonlyArray<EventOutcome>;
   readonly accounts: ReadonlyArray<AccountDayReport>;
+  readonly authorizations: ReadonlyArray<Authorization>;
   readonly errors: ReadonlyArray<EngineError>;
 }
 
 export class Engine {
   readonly ledger = new Ledger();
+  readonly authorizations = new AuthorizationBook();
   readonly #config: EngineConfig;
   readonly #accounts: ReadonlyMap<AccountId, Account>;
   readonly #reports: DayReport[] = [];
@@ -110,6 +115,14 @@ export class Engine {
     });
   }
 
+  /** Balance available to spend right now: today's ledger balance minus active holds. */
+  available(account: AccountId): Minor {
+    return (
+      this.ledger.balance(account, { valueDay: this.#day }) -
+      this.authorizations.activeHolds(account)
+    );
+  }
+
   #reject(event: Event, error: EngineError, late = false): Effect.Effect<never, EngineError> {
     this.#outcomes.push({ event, status: 'REJECTED', late, entries: [], error });
     this.#dayErrors.push(error);
@@ -142,6 +155,10 @@ export class Engine {
         return this.#post(event, 'CREDIT', event.instalments ?? 1);
       case 'Debit':
         return this.#post(event, 'DEBIT', 1);
+      case 'Authorization':
+        return this.#authorize(event);
+      case 'Settlement':
+        return this.#settle(event);
     }
   }
 
@@ -171,6 +188,57 @@ export class Engine {
     });
   }
 
+  /** Approve or decline a hold against the available balance at this moment. */
+  #authorize(
+    event: Extract<Event, { _tag: 'Authorization' }>,
+  ): Effect.Effect<Applied, EngineError> {
+    return Effect.gen({ self: this }, function* () {
+      const account = yield* this.#account(event.account, event.currency);
+      const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
+      const available = this.available(account.id);
+      const { approved, after } = decide(available, amount);
+      this.authorizations.recordDecision({
+        authId: event.authId,
+        account: account.id,
+        amount,
+        day: this.#day,
+        approved,
+        availableAfter: after,
+      });
+      return {
+        event,
+        status: approved ? 'APPROVED' : 'DECLINED',
+        entries: [],
+        detail: `available ${available} - hold ${amount} = ${after}`,
+      } satisfies Applied;
+    });
+  }
+
+  /** Post a settlement against an open authorization and release its hold. */
+  #settle(event: Extract<Event, { _tag: 'Settlement' }>): Effect.Effect<Applied, EngineError> {
+    return Effect.gen({ self: this }, function* () {
+      const account = yield* this.#account(event.account, event.currency);
+      const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
+      const auth = yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
+      const entry = this.ledger.append({
+        id: event.id,
+        account: account.id,
+        kind: 'SETTLEMENT',
+        amount: -amount,
+        bookingDay: this.#day,
+        valueDay: event.valueDay,
+        source: event.id,
+      });
+      this.authorizations.recordSettlement(event.authId, amount, this.#day);
+      return {
+        event,
+        status: 'SETTLED',
+        entries: [entry],
+        detail: `hold ${auth.held} released, ${auth.held - amount} back to available`,
+      } satisfies Applied;
+    });
+  }
+
   /** Close the current processing day and move to the next. */
   closeDay(): DayReport {
     if (this.#closed) throw new Error('window already closed');
@@ -178,10 +246,12 @@ export class Engine {
     const report: DayReport = {
       day,
       events: this.#outcomes,
-      accounts: this.#config.accounts.map((account) => ({
-        account,
-        closing: this.ledger.balance(account.id, { valueDay: day }),
-      })),
+      accounts: this.#config.accounts.map((account) => {
+        const closing = this.ledger.balance(account.id, { valueDay: day });
+        const activeHolds = this.authorizations.activeHolds(account.id);
+        return { account, closing, activeHolds, available: closing - activeHolds };
+      }),
+      authorizations: this.authorizations.all(),
       errors: this.#dayErrors,
     };
     this.#reports.push(report);

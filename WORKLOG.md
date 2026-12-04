@@ -50,3 +50,11 @@ Linter setup: allowed Effect's `_tag` field and taught the vitest rules that `it
 - Rejections (unknown account, currency mismatch, bad amount, future value date, outside the window) go to the day's outcomes and errors, and the run carries on with the next event.
 - Day close only reports closing balances so far; fees and interest come in the next commits.
 - Turned off the `consistent-return` lint rule: it misfires on an exhaustive `switch`, and TypeScript already checks exhaustiveness.
+
+**10:28 — Engine, part 2: authorizations and settlements.**
+
+- **Available balance** = today's ledger balance minus active holds, read at the moment the authorization arrives. Auth-A on Day 2: 250.00 − 200.00 = 50.00 ≥ 0, so it is approved.
+- A **settlement** checks its authorization first (unknown, not open, wrong account, over the hold). Only then does it post a SETTLEMENT entry and release the hold. Auth-A posts 185.00 and releases the full 200.00 hold; Day 4 closes at 465.00 with nothing held.
+- **Auth-Z** has no authorization, so the settlement fails with `UnknownAuthorization` and nothing reaches the ledger: no money leaves.
+- **Auth-B:** after E7 (−620.00 value Day 2) the available balance on Day 5 is −155.00, so the 90.00 hold is declined. No hold is placed and the ledger is unchanged.
+- The day report now includes active holds, the available balance and every authorization's status.

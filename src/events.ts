@@ -25,4 +25,6 @@ export type Event =
         /** Post as this many equal instalments that sum exactly to the amount. */
         readonly instalments?: number;
       })
-  | (EventBase & Monetary & { readonly _tag: 'Debit' });
+  | (EventBase & Monetary & { readonly _tag: 'Debit' })
+  | (EventBase & Monetary & { readonly _tag: 'Authorization'; readonly authId: string })
+  | (EventBase & Monetary & { readonly _tag: 'Settlement'; readonly authId: string });

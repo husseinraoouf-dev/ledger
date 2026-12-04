@@ -118,3 +118,98 @@ describe('Engine: event intake', () => {
     }),
   );
 });
+
+const authorize = (id: string, day: number, authId: string, amount: string): Event => ({
+  _tag: 'Authorization',
+  id,
+  day,
+  account: 'ACC-001',
+  currency: 'AED',
+  authId,
+  amount,
+  valueDay: day,
+});
+
+const settle = (id: string, day: number, authId: string, amount: string): Event => ({
+  _tag: 'Settlement',
+  id,
+  day,
+  account: 'ACC-001',
+  currency: 'AED',
+  authId,
+  amount,
+  valueDay: day,
+});
+
+describe('Engine: authorizations and settlements', () => {
+  it.effect(
+    'Auth-A is approved with 50.00 left available, and the hold leaves the ledger alone',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.submit(credit('E1', 1, '1200.00'));
+        yield* engine.submit(debit('E2', 1, '950.00'));
+        const outcome = yield* engine.submit(authorize('E3', 2, 'Auth-A', '200.00'));
+        expect(outcome.status).toBe('APPROVED');
+        const day2 = engine.closeDay();
+        expect(day2.accounts[0]).toMatchObject({
+          closing: 25_000,
+          activeHolds: 20_000,
+          available: 5_000,
+        });
+      }),
+  );
+
+  it.effect('the Auth-A settlement posts 185.00 and releases the whole 200.00 hold', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('E1', 1, '1200.00'));
+      yield* engine.submit(debit('E2', 1, '950.00'));
+      yield* engine.submit(authorize('E3', 2, 'Auth-A', '200.00'));
+      yield* engine.submit(credit('E4', 3, '400.00'));
+      const outcome = yield* engine.submit(settle('E5', 4, 'Auth-A', '185.00'));
+      expect(outcome.status).toBe('SETTLED');
+      const day4 = engine.closeDay();
+      expect(day4.accounts[0]).toMatchObject({
+        closing: 46_500,
+        activeHolds: 0,
+        available: 46_500,
+      });
+      expect(day4.authorizations).toMatchObject([
+        { authId: 'Auth-A', status: 'SETTLED', settledAmount: 18_500, released: 1_500 },
+      ]);
+    }),
+  );
+
+  it.effect('a settlement for an unknown authorization is rejected and no money leaves', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('E1', 1, '1200.00'));
+      const error = yield* Effect.flip(engine.submit(settle('E6', 4, 'Auth-Z', '180.00')));
+      expect(error._tag).toBe('UnknownAuthorization');
+      expect(engine.ledger.balance('ACC-001', { valueDay: 4 })).toBe(120_000);
+      expect(engine.ledger.find('E6')).toBeUndefined();
+    }),
+  );
+
+  it.effect('Auth-B is declined: after E7 the available balance is -155.00', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of [
+        credit('E1', 1, '1200.00'),
+        debit('E2', 1, '950.00'),
+        authorize('E3', 2, 'Auth-A', '200.00'),
+        credit('E4', 3, '400.00'),
+        settle('E5', 4, 'Auth-A', '185.00'),
+        debit('E7', 5, '620.00', 2),
+      ]) {
+        yield* engine.submit(e);
+      }
+      expect(engine.available('ACC-001')).toBe(-15_500);
+      const outcome = yield* engine.submit(authorize('E8', 5, 'Auth-B', '90.00'));
+      expect(outcome.status).toBe('DECLINED');
+      expect(engine.authorizations.activeHolds('ACC-001')).toBe(0);
+      expect(engine.ledger.balance('ACC-001', { valueDay: 5 })).toBe(-15_500);
+    }),
+  );
+});
