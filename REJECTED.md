@@ -103,6 +103,18 @@ Removed: the engine returns structured data only, and `src/report.ts` formats it
 
 One drafted test only re-added the same journal the engine sums. Dropped in favour of the invariant check inside `#capitalize`, which compares against an independent recomputation and throws on mismatch, plus the end-to-end tests that pin 1.03 and 0.008.
 
+### `divRoundHalfUp` as floor((2n + d) / 2d)
+
+The first rounding function computed `Math.floor((2 * n + d) / (2 * d))`. That is correct on paper, but in JavaScript `2n + d` stops being exact once it passes 2^53. A property test aimed at the top of the safe integer range found it, and shrank it to `divRoundHalfUp(MAX_SAFE_INTEGER, 1)`, which returned 2^53. Replaced with quotient and remainder, which stay exact. No amount in the stream comes close, so no printed number changed.
+
+### A fixed seed for property tests
+
+The plan was to fix the random seed so every run tests the same cases. Dropped once the tests ran: the general rounding property passed on one run and caught the bug on the next, only because the inputs changed. A failure still prints a replay token that reproduces it exactly, so a random seed costs no reproducibility.
+
+### A muddled authorization property
+
+The first version read the available balance before submitting the event. But submitting can first close days, and closing books fees, so it compared against the wrong number. Rewritten to close those days explicitly, then check the approval rule against the available balance at the moment of decision.
+
 ### A wrong number in the hand calculation
 
 Not an approach, but a correction worth recording. The hand calculation had Auth-B deciding against −205.00, as if Day 2's and Day 4's fees were already booked. Fees are booked at close, after E8, so the real figure is −155.00. The decision (declined) is the same. Found when the engine disagreed with the notes.

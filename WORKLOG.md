@@ -227,3 +227,9 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - **Checked it can fail.** With fee refunds switched off in the engine (the "fees stand" policy from REJECTED.md), this property and the fee property both fail. The reversal property shrinks to a single 0.01 debit on Day 1, reversed on Day 6, which still leaves fees charged. Restored the engine afterwards.
 
 **17:00 — Lint fix.** The previous commit went in with a lint error (`consistent-function-scoping` on the `outcome` helper): my commit command didn't stop on a failed `pnpm check`. Moved the helper to module scope. From now on I commit only after `pnpm check` exits 0.
+
+**17:10 — Docs for the property tests.**
+
+- **README:** what the property tests check, where the random streams come from, and how to read a failure: the shrunk input, plus a replay token that reruns exactly that case.
+- **REJECTED.md**, three more dropped approaches: the old rounding formula; the fixed-seed plan (dropped because a random seed is what found the bug, and the replay token keeps failures reproducible); and the first, muddled authorization property.
+- The Day 6 and reversal-value-day findings were already recorded in AMBIGUITIES.md (items 35, 36) with the engine property commit.
