@@ -139,3 +139,10 @@ Every number matches the hand calculation from the design discussion, except the
 - **8 REFUSED:** the interest journal equals the capitalized credit (1.03 AED, 0.008 BHD), so there is no remainder to discard.
 
 Refused criteria assert what the ledger does instead. The reasons go in REJECTED.md.
+
+**10:35 — The annotated failing test.** `test/failing/reversal-restores-state.test.ts` takes criterion 6 literally: after E9, ACC-001 should be exactly as if E7 had never been booked. It replays the real stream and a counterfactual one without E7 and E9, then compares them.
+
+- **What passes:** the closing balance (466.03 in both) and the capitalized interest (1.03 in both). Back-valued restatement does its job.
+- **What fails, on purpose:** Auth-B. In the real run it was declined on Day 5 against −155.00, a balance that only existed because of E7. In the counterfactual it is approved with a 90.00 hold, leaving 376.03 available instead of 466.03.
+- **What it reveals:** a reversal corrects money, but it can't take back a decision we already sent out. The ledger restates; the authorization log must not, because it records what we told the merchant. The comments in the test lay this out, and the architecture doc picks it up as a production control: a report of decisions made while a back-valued error was live.
+- **Kept out of `pnpm test` / `pnpm check`** through a separate vitest project, so the main suite stays green and a real regression is still visible. `pnpm test:failing` runs it and fails with `expected 'DECLINED' to be 'APPROVED'`.

@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "replay": "nub src/replay.ts",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
+    "test:failing": "vitest run --project failing",
     "typecheck": "tsrs --noEmit",
     "lint": "oxlint --type-aware --type-check",
     "fmt": "oxfmt",
