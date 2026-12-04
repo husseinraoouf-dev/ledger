@@ -109,8 +109,6 @@ export interface DayReport {
   readonly errors: ReadonlyArray<EngineError>;
 }
 
-const isFeeKind = (e: Entry): boolean => e.kind === 'FEE' || e.kind === 'FEE_REVERSAL';
-
 export class Engine {
   readonly ledger = new Ledger();
   readonly authorizations = new AuthorizationBook();
@@ -398,10 +396,9 @@ export class Engine {
   #assessFees(account: Account, today: Day, from: Day, to: Day): Entry[] {
     const booked: Entry[] = [];
     for (let d = from; d <= to; d++) {
-      const ownFees = (e: Entry): boolean => isFeeKind(e) && e.valueDay === d;
-      const balance = this.ledger.balance(account.id, { valueDay: d, exclude: ownFees });
-      const feeEntries = this.ledger.forAccount(account.id).filter(ownFees);
-      const netFee = feeEntries.reduce((sum, e) => sum + e.amount, 0);
+      // The day's balance without its own fee: the fee can't justify itself.
+      const netFee = this.ledger.netFees(account.id, d);
+      const balance = this.ledger.closing(account.id, d) - netFee;
       const warranted = balance < 0;
 
       if (warranted && netFee === 0) {
@@ -428,7 +425,9 @@ export class Engine {
           }),
         );
       } else if (!warranted && netFee !== 0) {
-        const lastFee = feeEntries.findLast((e) => e.kind === 'FEE');
+        const lastFee = this.ledger
+          .forAccount(account.id)
+          .findLast((e) => e.kind === 'FEE' && e.valueDay === d);
         booked.push(
           this.ledger.append({
             id: `FEE-REVERSAL:${account.id}:value-day-${d}:booked-day-${today}`,

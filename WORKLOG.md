@@ -287,3 +287,19 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 
 - **The lesson for the architecture doc:** the first thing to break at 100× was not append-only itself. It was every query scanning every account. Accounts never interact, so partitioning by account is the first, cheapest fix.
 - Volume now scales about linearly (10× events ≈ 5× time). Window length is still superlinear (3× days ≈ 10× time): each close walks every day back to Day 1, and each balance re-sums the account's entries. Checkpoints and a back-value horizon come next.
+
+**18:55 — Checkpoints: closing balance per value day, kept current.** `Ledger` now keeps each account's closing balance per value day. An entry adds its amount to its value day and every later day. For a back-valued entry that is the same delta a recomputation would find, so balance queries become lookups. Net fees per value day are kept the same way.
+
+- `balance()` uses the checkpoints for the common "as known now" question. Past views (`asOfDay`) and exclusions still sum the entries, so the bitemporal query is unchanged.
+- Fee assessment uses `closing(d) − netFees(d)` instead of summing with an exclusion filter.
+- **New property:** on random streams, every checkpoint equals the full sum of the entries for every day, and every net-fee total equals the fee entries. 79 tests; replay output byte-identical.
+- **Results:**
+
+  | Case                   | Indexes only | + checkpoints |
+  | ---------------------- | ------------ | ------------- |
+  | 100 accounts, 90 days  | 7,015 ms     | 1,427 ms      |
+  | 1,000 accounts, 6 days | 1,045 ms     | 895 ms        |
+
+  Window length now scales about linearly: 30 → 90 days costs 3.3×.
+
+- **Trade-off:** a back-valued entry now costs O(days after its value day) to append, instead of O(1). That is the right way round, because reads (every close, every authorization) far outnumber back-valued writes. It is also why an unbounded back-value range is a cost, not just a risk: the horizon comes next.

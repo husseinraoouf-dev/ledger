@@ -10,6 +10,8 @@ import { ACC, config, steps, toEvents } from './support/streams.ts';
 
 const FEE = 2_500;
 const days = [1, 2, 3, 4, 5, 6] as const;
+/** Excludes nothing, but forces `balance` to sum the entries instead of using checkpoints. */
+const excludeNothing = () => false;
 const isInterest = (e: Entry) => e.kind === 'INTEREST';
 const isFee = (e: Entry) => e.kind === 'FEE' || e.kind === 'FEE_REVERSAL';
 const runs = { arbitrary: { runs: 300 } };
@@ -49,6 +51,27 @@ describe('Engine: properties over random streams', () => {
         }
         const credited = engine.ledger.forAccount(ACC).find((e) => e.kind === 'INTEREST');
         expect(credited?.amount ?? 0).toBe(expected);
+      }),
+    runs,
+  );
+
+  it.effect.prop(
+    'checkpoints: every closing balance equals the sum of the entries, as of every booking day',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.run(toEvents(s));
+        for (const d of days) {
+          expect(engine.ledger.closing(ACC, d)).toBe(
+            engine.ledger.balance(ACC, { valueDay: d, exclude: excludeNothing }),
+          );
+          const fees = engine.ledger
+            .forAccount(ACC)
+            .filter((e) => isFee(e) && e.valueDay === d)
+            .reduce((sum, e) => sum + e.amount, 0);
+          expect(engine.ledger.netFees(ACC, d)).toBe(fees);
+        }
       }),
     runs,
   );

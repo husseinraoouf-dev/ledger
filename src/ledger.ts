@@ -67,6 +67,15 @@ export class Ledger {
   readonly #byId = new Map<string, Entry>();
   readonly #byAccount = new Map<AccountId, Entry[]>();
   readonly #reversalOf = new Map<string, Entry>();
+  /**
+   * Checkpoints: each account's closing balance per value day, kept current as
+   * entries arrive. A back-valued entry adds its amount to its value day and
+   * every later day, the same delta a recomputation would find. So a balance
+   * query is a lookup, not a sum over every entry. Index 0 is unused.
+   */
+  readonly #closing = new Map<AccountId, Minor[]>();
+  /** Net overdraft fees (fees minus fee refunds) per account and value day. */
+  readonly #netFees = new Map<AccountId, Map<Day, Minor>>();
 
   /** The only write operation. Throws on programming errors: these are bugs, not business outcomes. */
   append(entry: Omit<Entry, 'seq'>): Entry {
@@ -89,7 +98,39 @@ export class Ledger {
     if (stored.kind === 'REVERSAL' && stored.reverses !== undefined) {
       this.#reversalOf.set(stored.reverses, stored);
     }
+    this.#checkpoint(stored);
     return stored;
+  }
+
+  #checkpoint(entry: Entry): void {
+    let days = this.#closing.get(entry.account);
+    if (days === undefined) {
+      days = [0];
+      this.#closing.set(entry.account, days);
+    }
+    // Carry the last known closing forward to cover the entry's value day.
+    while (days.length <= entry.valueDay) days.push(days.at(-1) ?? 0);
+    for (let d = entry.valueDay; d < days.length; d++) days[d] = (days[d] ?? 0) + entry.amount;
+    if (entry.kind === 'FEE' || entry.kind === 'FEE_REVERSAL') {
+      let fees = this.#netFees.get(entry.account);
+      if (fees === undefined) {
+        fees = new Map();
+        this.#netFees.set(entry.account, fees);
+      }
+      fees.set(entry.valueDay, (fees.get(entry.valueDay) ?? 0) + entry.amount);
+    }
+  }
+
+  /** Closing balance for a value day from the checkpoints: everything booked so far. */
+  closing(account: AccountId, valueDay: Day): Minor {
+    const days = this.#closing.get(account);
+    if (days === undefined || valueDay < 1) return 0;
+    return days[Math.min(valueDay, days.length - 1)] ?? 0;
+  }
+
+  /** Net overdraft fees value-dated on this day: fees charged minus fees refunded. */
+  netFees(account: AccountId, valueDay: Day): Minor {
+    return this.#netFees.get(account)?.get(valueDay) ?? 0;
   }
 
   get entries(): ReadonlyArray<Entry> {
@@ -113,6 +154,11 @@ export class Ledger {
   /** Closing ledger balance for a value day, optionally as known on an earlier booking day. */
   balance(account: AccountId, query: BalanceQuery): Minor {
     const { valueDay, asOfDay = Number.POSITIVE_INFINITY, exclude } = query;
+    // The common question, "as known now", is answered by the checkpoints.
+    // Past views (asOfDay) and exclusions still sum the entries.
+    if (asOfDay === Number.POSITIVE_INFINITY && exclude === undefined) {
+      return this.closing(account, valueDay);
+    }
     let total = 0;
     for (const e of this.forAccount(account)) {
       if (e.valueDay > valueDay || e.bookingDay > asOfDay) continue;
