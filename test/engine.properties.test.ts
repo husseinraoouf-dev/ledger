@@ -1,0 +1,127 @@
+// Property tests for the engine: rules that must hold for any valid stream,
+// not just the spec's. Streams come from test/support/streams.ts.
+
+import { describe, expect, it } from '@effect/vitest';
+import { Effect, Result } from 'effect';
+import { Engine } from '../src/engine.ts';
+import type { Entry } from '../src/ledger.ts';
+import { divRoundHalfUp, parse } from '../src/money.ts';
+import { ACC, config, steps, toEvents } from './support/streams.ts';
+
+const FEE = 2_500;
+const days = [1, 2, 3, 4, 5, 6] as const;
+const isInterest = (e: Entry) => e.kind === 'INTEREST';
+const isFee = (e: Entry) => e.kind === 'FEE' || e.kind === 'FEE_REVERSAL';
+const runs = { arbitrary: { runs: 300 } };
+
+describe('Engine: properties over random streams', () => {
+  it.effect.prop(
+    'fees: at the end, each day has one net fee if and only if it closed negative without it',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.run(toEvents(s));
+        for (const d of days) {
+          const ownFee = (e: Entry) => isFee(e) && e.valueDay === d;
+          // Fees are tested before the Day 6 interest credit is posted (AMBIGUITIES.md),
+          // so leave that credit out too.
+          const notCounted = (e: Entry) => ownFee(e) || isInterest(e);
+          const before = engine.ledger.balance(ACC, { valueDay: d, exclude: notCounted });
+          const net = engine.ledger
+            .forAccount(ACC)
+            .filter(ownFee)
+            .reduce((sum, e) => sum + e.amount, 0);
+          expect({ day: d, net }).toEqual({ day: d, net: before < 0 ? -FEE : 0 });
+        }
+      }),
+    runs,
+  );
+
+  it.effect.prop(
+    'interest: the capitalized credit is exactly the sum of rounded daily accruals on final balances',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.run(toEvents(s));
+        let expected = 0;
+        for (const d of days) {
+          const closing = engine.ledger.balance(ACC, { valueDay: d, exclude: isInterest });
+          if (closing > 0) expected += divRoundHalfUp(closing * 4, 10_000);
+        }
+        const credited = engine.ledger.forAccount(ACC).find((e) => e.kind === 'INTEREST');
+        expect(credited?.amount ?? 0).toBe(expected);
+      }),
+    runs,
+  );
+
+  it.effect.prop(
+    'append-only: every entry, once written, stays exactly as it was',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        let seen: ReadonlyArray<Entry> = [];
+        const unchanged = () => {
+          const now = engine.ledger.entries;
+          // Same objects, same order: nothing removed, replaced or reordered.
+          expect(now.slice(0, seen.length)).toEqual(seen);
+          seen.forEach((e, i) => expect(now[i]).toBe(e));
+          expect(now.every((e) => Object.isFrozen(e))).toBe(true);
+          seen = [...now];
+        };
+        for (const event of toEvents(s)) {
+          yield* Effect.result(engine.submit(event));
+          unchanged();
+        }
+        while (!engine.closed) {
+          engine.closeDay();
+          unchanged();
+        }
+      }),
+    runs,
+  );
+
+  it.effect.prop(
+    'authorizations: approved exactly when available minus the hold stays at or above zero',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        for (const event of toEvents(s)) {
+          if (event._tag === 'Authorization') {
+            // Close any days in between first: closing books fees, which move available.
+            while (engine.day < event.day) engine.closeDay();
+            const available = engine.available(ACC);
+            const hold = Result.getOrThrow(parse(event.amount, 'AED'));
+            const outcome = yield* engine.submit(event);
+            expect(outcome.status).toBe(available - hold >= 0 ? 'APPROVED' : 'DECLINED');
+          } else {
+            yield* Effect.result(engine.submit(event));
+          }
+        }
+      }),
+    runs,
+  );
+
+  it.effect.prop(
+    'settlements: never more than the hold, and holds add up to the open authorizations',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.run(toEvents(s));
+        let open = 0;
+        for (const auth of engine.authorizations.all()) {
+          if (auth.status === 'APPROVED') open += auth.held;
+          if (auth.status === 'SETTLED') {
+            expect(auth.settledAmount).toBeLessThanOrEqual(auth.held);
+            expect(auth.released).toBe(auth.held - (auth.settledAmount ?? 0));
+          }
+        }
+        expect(engine.authorizations.activeHolds(ACC)).toBe(open);
+      }),
+    runs,
+  );
+});

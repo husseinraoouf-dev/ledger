@@ -232,3 +232,24 @@ An entry with a value day after its booking day is refused (`ValueDateInFuture`)
 
 Day 1 to Day 6 are treated as consecutive processing days. No calendar, weekends or holidays.
 Interest is per processing day as the rules state, with no day-count convention (actual/365 etc.).
+
+---
+
+## Found by property testing
+
+These came up while writing property tests over random streams (see [WORKLOG.md](WORKLOG.md)). Neither affects the spec's stream.
+
+### 35. Day 6: is the fee tested before or after interest is capitalized?
+
+Day 6's close does three things: assess fees, accrue Day 6's interest, and capitalize. The interest credit is value-dated Day 6, so it is part of Day 6's closing ledger balance.
+
+- **Reading A, before:** test the overdraft on Day 6's balance before the interest credit. A day at −0.20 is charged 25.00 even if 2.00 of interest is credited moments later.
+- **Reading B, after:** capitalize first, then test. The same day closes at +1.80 and is not charged.
+- **Chosen for now: A.** It keeps a single "closing balance" for every end-of-day rule: Day 6's interest is already computed before capitalization (item 11), and the fee test uses that same balance. Capitalization is the last posting of the window.
+- **The case for B:** the interest is the customer's money by the end of Day 6, and the rule says the closing ledger balance, which does include it. B is the more customer-favourable reading, and it isn't circular, since a fee on a negative day doesn't change that day's interest (zero either way).
+- **In this stream** Day 6 is at 465.00 either way. A unit test pins A: `Day 6 is tested before interest is capitalized`.
+
+### 36. A reversal value-dated before the entry it reverses
+
+The engine accepts a reversal whose value day is earlier than its target's. The reversal then counts on days when the original did not yet apply, so those days show a credit that never had a matching debit.
+The random streams generate this case, and every property still holds, because fees and interest simply follow the resulting balances. But it makes no business sense, and a production ledger should refuse it. The fix is one more `ReversalTargetInvalid` check. It is not made yet, so the engine matches what the docs describe.

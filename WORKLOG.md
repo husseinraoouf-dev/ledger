@@ -191,3 +191,31 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - **Seeds:** left random, so each run explores new inputs. A failure prints its shrunk input and a replay token that reproduces it exactly. A fixed seed would re-test the same 100 cases forever; this bug was found only because the inputs changed between runs.
 - **Lint:** registered `it.prop` and `it.effect.prop` as test blocks for `vitest/no-standalone-expect`, and moved the BigInt reference function to module scope.
 - NUMBERS.md now describes the new formula and records the old one.
+
+**16:40 — Property tests for the engine.** `test/support/streams.ts` generates random valid streams for ACC-001:
+
+- processing days move forward, with deliberately late events listed after a later day has started;
+- value days are up to 3 days back;
+- settlements mostly reference a real authorization, for up to 120% of its hold, and sometimes an unknown one;
+- reversals target earlier credits and debits, sometimes twice, and sometimes a missing entry.
+
+The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks to a short stream.
+
+`test/engine.properties.test.ts` checks five rules on every stream (300 each per run):
+
+- **Fees:** each value day ends with exactly one net fee if it closed negative without it, otherwise none.
+- **Interest:** the capitalized credit equals the sum of rounded daily accruals on the final balances.
+- **Append-only:** after every event and every close, each earlier entry is the same frozen object, in the same place.
+- **Authorizations:** approved exactly when available − hold ≥ 0, with available read after any days the event closes.
+- **Settlements:** never more than the hold; `released = held − settled`; active holds equal the sum of open authorizations.
+
+**Checking the checks:**
+
+- **Sampled 300 streams to see what they contain:** 655 fees, 53 fee refunds, 442 back-valued entries, 245 late events and 133 reversals, but only 42 approvals and 13 settlements. Random debits kept the account too negative, so credits are now drawn up to 3× larger.
+- **My first authorization property was muddled.** It read `available` before `submit`, but `submit` can first close days and book fees. Rewrote it to close those days explicitly, then compare against the rule.
+- **One deep run at 5,000 streams per property** (25,000 in all): all pass.
+
+**Two findings, both now in AMBIGUITIES.md (items 35, 36):**
+
+- **Day 6 fee before capitalization.** The fee test runs before the Day 6 interest credit, so a Day 6 at −0.20 is charged even when 2.00 of interest follows. The fee property failed to find this, because the window is only as wide as the interest earned. I found it by reasoning about the close order, and confirmed it with a direct case, now a unit test. Kept the current order (one closing balance for all end-of-day rules) and documented the alternative. **Open for decision.**
+- **A reversal can be value-dated before its target.** The generator produces this and the engine accepts it. No property breaks, but it makes no business sense. Documented, not fixed yet.

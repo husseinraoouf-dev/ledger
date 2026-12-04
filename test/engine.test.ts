@@ -369,6 +369,25 @@ describe('Engine: overdraft fees', () => {
     }),
   );
 
+  it.effect(
+    'Day 6 is tested before interest is capitalized: -0.20 is charged even though 2.00 follows',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.run([
+          credit('X1', 1, '1000.00'), // earns 0.40 a day on Days 1-5: 2.00
+          debit('X2', 6, '1000.20'), // Day 6 closes at -0.20 before capitalization
+        ]);
+        const day6 = engine.reports.at(-1)?.accounts[0];
+        expect(feeSummary(day6?.fees ?? [])).toEqual([
+          { kind: 'FEE', amount: -2_500, valueDay: 6 },
+        ]);
+        expect(day6?.capitalized?.amount).toBe(200);
+        // -0.20 - 25.00 + 2.00. Testing after capitalization would give +1.80 and no fee.
+        expect(day6?.closing).toBe(-2_320);
+      }),
+  );
+
   it.effect('a negative BHD account is reported, not charged an invented fee', () =>
     Effect.gen(function* () {
       const engine = new Engine(config);
