@@ -355,11 +355,20 @@ export class Engine {
   }
 
   #closeAccount(account: Account, today: Day): AccountDayReport {
-    const fees = this.#assessFees(account, today);
+    // Each step runs after every posting that changes what it reads:
+    // 1. Fees for earlier days first: they change every later day's balance,
+    //    so interest must see them.
+    // 2. Interest, then capitalization (last day only). The interest credit is
+    //    value-dated today, so it changes today's balance and nothing earlier.
+    // 3. Today's own fee last, so on the last day it is tested on the closing
+    //    balance including the interest credit. A fee on a negative day can't
+    //    change any interest (that day earns 0 either way), so nothing loops.
+    // Before the last day nothing posts after step 1, so the order is the same.
+    const fees = this.#assessFees(account, today, FIRST_DAY, today - 1);
     const interest = this.#accrueInterest(account, today);
-    // Interest for the last day is accrued on the balance before capitalization.
     const capitalized =
       today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
+    fees.push(...this.#assessFees(account, today, today, today));
     const restated = this.#restatements(account.id, today);
     const closing = this.ledger.balance(account.id, { valueDay: today });
     const activeHolds = this.authorizations.activeHolds(account.id);
@@ -375,9 +384,10 @@ export class Engine {
     };
   }
 
-  #assessFees(account: Account, today: Day): Entry[] {
+  /** Charge or refund overdraft fees for value days `from`..`to`, booked today. */
+  #assessFees(account: Account, today: Day, from: Day, to: Day): Entry[] {
     const booked: Entry[] = [];
-    for (let d = FIRST_DAY; d <= today; d++) {
+    for (let d = from; d <= to; d++) {
       const ownFees = (e: Entry): boolean => isFeeKind(e) && e.valueDay === d;
       const balance = this.ledger.balance(account.id, { valueDay: d, exclude: ownFees });
       const feeEntries = this.ledger.forAccount(account.id).filter(ownFees);

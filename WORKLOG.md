@@ -233,3 +233,19 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - **README:** what the property tests check, where the random streams come from, and how to read a failure: the shrunk input, plus a replay token that reruns exactly that case.
 - **REJECTED.md**, three more dropped approaches: the old rounding formula; the fixed-seed plan (dropped because a random seed is what found the bug, and the replay token keeps failures reproducible); and the first, muddled authorization property.
 - The Day 6 and reversal-value-day findings were already recorded in AMBIGUITIES.md (items 35, 36) with the engine property commit.
+
+**17:45 — Day 6 fee now tested after the interest credit (AMBIGUITIES #35).**
+
+- **Research first.** No standard states the rule. The available sources lean toward testing after interest is credited:
+  - M&T Bank credits interest at the end of the nightly batch, posts fees last, and posts overdraft fees the next business day on the completed day.
+  - Mambu runs end-of-day jobs in sequence, with interest application listed before fee application.
+  - It is also the literal and the customer-favourable reading.
+- **Tried two variants on the spec's stream before changing anything:**
+  - **Moving the whole fee step after capitalization changes the stream:** 0.93 capitalized instead of 1.03, and 9 tests fail. E9's refunds for Days 2, 4 and 5 land after interest was capitalized, so interest is computed with the fees still in place.
+  - **Moving only Day 6's own fee check after capitalization** leaves the replay output byte-identical.
+- **Change:** the close now runs fees for earlier days, then interest, then capitalization (last day only), then today's own fee. Before Day 6, nothing posts after the fees, so the order is effectively the same. The reasoning is in a comment in `#closeAccount`: each step runs after every posting that changes what it reads.
+- **Tests:**
+  - The pinning test flips: −0.20 with 2.00 of interest is no longer charged.
+  - A new test covers the other side: −2.20 + 2.00 is still charged.
+  - The fee property no longer needs its interest exception; it is now the plain rule.
+  - `pnpm check`: 77 tests. Deep run: 5,000 streams per property, all pass.

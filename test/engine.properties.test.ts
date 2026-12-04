@@ -24,10 +24,7 @@ describe('Engine: properties over random streams', () => {
         yield* engine.run(toEvents(s));
         for (const d of days) {
           const ownFee = (e: Entry) => isFee(e) && e.valueDay === d;
-          // Fees are tested before the Day 6 interest credit is posted (AMBIGUITIES.md),
-          // so leave that credit out too.
-          const notCounted = (e: Entry) => ownFee(e) || isInterest(e);
-          const before = engine.ledger.balance(ACC, { valueDay: d, exclude: notCounted });
+          const before = engine.ledger.balance(ACC, { valueDay: d, exclude: ownFee });
           const net = engine.ledger
             .forAccount(ACC)
             .filter(ownFee)

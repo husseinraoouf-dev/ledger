@@ -97,6 +97,7 @@ Each day's interest depends on that day's closing balance, and E7, E9 and E10 ch
 - The Day 6 closing balance could include the capitalized interest (466.03) or not (465.00).
 - **Chosen: before.** Day 6's 0.19 is computed on 465.00. Otherwise the credit would earn interest on itself, and the amount to capitalize would depend on itself.
 - **Consequence:** the printed Day 6 closing ledger is 466.03, but Day 6's interest is on 465.00. Both appear in the Day 6 report.
+- This is about interest only. The Day 6 overdraft test does include the credit; see item 35.
 
 ### 12. Capitalization entry
 
@@ -237,17 +238,29 @@ Interest is per processing day as the rules state, with no day-count convention 
 
 ## Found by property testing
 
-These came up while writing property tests over random streams (see [WORKLOG.md](WORKLOG.md)). Neither affects the spec's stream.
+These came up while writing property tests over random streams (see [WORKLOG.md](WORKLOG.md)). Neither changes the spec's stream.
 
 ### 35. Day 6: is the fee tested before or after interest is capitalized?
 
-Day 6's close does three things: assess fees, accrue Day 6's interest, and capitalize. The interest credit is value-dated Day 6, so it is part of Day 6's closing ledger balance.
+The interest credit is value-dated Day 6, so it is part of Day 6's closing ledger balance. The question is whether the Day 6 overdraft test sees it.
 
-- **Reading A, before:** test the overdraft on Day 6's balance before the interest credit. A day at −0.20 is charged 25.00 even if 2.00 of interest is credited moments later.
-- **Reading B, after:** capitalize first, then test. The same day closes at +1.80 and is not charged.
-- **Chosen for now: A.** It keeps a single "closing balance" for every end-of-day rule: Day 6's interest is already computed before capitalization (item 11), and the fee test uses that same balance. Capitalization is the last posting of the window.
-- **The case for B:** the interest is the customer's money by the end of Day 6, and the rule says the closing ledger balance, which does include it. B is the more customer-favourable reading, and it isn't circular, since a fee on a negative day doesn't change that day's interest (zero either way).
-- **In this stream** Day 6 is at 465.00 either way. A unit test pins A: `Day 6 is tested before interest is capitalized`.
+- **Reading A, before:** test the overdraft before the interest credit. A Day 6 at −0.20 is charged 25.00, even though 2.00 of interest lands on the same day.
+- **Reading B, after:** test it on the balance including the credit. The same day closes at +1.80 and is not charged.
+- **Chosen: B.** The first version used A, to keep a single pre-capitalization balance for every end-of-day rule. Changed after looking at what real systems do:
+  - [M&T Bank](https://www.mtb.com/personal-banking/checking/understanding-checking-account-transactions) credits interest "at the end of the batch" and posts fees "last". It posts overdraft fees "on the business day after an overdraft occurs", so they are judged on a completed day that includes that day's interest credit.
+  - [Mambu](https://docs.mambu.com/docs/automatic-end-of-day-actions/)'s end-of-day jobs run in sequence, with interest application (`LOAN_INTEREST_APPLY`) listed before due-fee application.
+  - Neither source states the rule outright. No standard says so; these lean toward B.
+  - B is also the literal reading ("closing ledger balance" includes every entry value-dated that day) and the customer-favourable one.
+- **Why only Day 6's own fee moves, not the whole fee step.** Each end-of-day step runs after every posting that changes what it reads:
+  1. **Fees for earlier days** first. A refund or charge on Day 2 changes every later day's balance, so interest must see it.
+  2. **Interest, then capitalization.** The credit is value-dated Day 6, so it changes Day 6 and nothing earlier.
+  3. **Day 6's own fee** last, on the balance including the credit.
+
+  There's no loop. A fee is charged only on a day already negative, which earns 0 interest either way, and Day 6 is the last day.
+
+- **The trap: moving every fee check after capitalization changes the stream.** Tried and rejected. E9's fee refunds for Days 2, 4 and 5 would land after interest was capitalized, so interest would be computed with the fees still in place (Day 3 at 625.00 earns 0.25, not 0.26). That capitalizes 0.93 instead of 1.03 and breaks the exact-sum rule.
+- **Before Day 6** nothing is posted after the fee step, so the order is unchanged.
+- **In this stream** Day 6 is at 465.00 either way; the replay output is identical under A and B. Unit tests pin B on both sides: −0.20 + 2.00 is not charged, and −2.20 + 2.00 is.
 
 ### 36. A reversal value-dated before the entry it reverses
 
