@@ -19,6 +19,9 @@
 //
 //   Capitalization, on the last day only: credit the sum of every accrual
 //   and adjustment as one INTEREST entry.
+//
+//   Restatements. List every past day whose closing balance differs from the
+//   one we last reported, so the output shows what a late entry changed.
 
 import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
@@ -77,6 +80,13 @@ export interface EventOutcome {
 
 type Applied = Omit<EventOutcome, 'late'>;
 
+export interface Restatement {
+  readonly valueDay: Day;
+  /** Closing balance we reported for this day at an earlier close. */
+  readonly before: Minor;
+  readonly after: Minor;
+}
+
 export interface AccountDayReport {
   readonly account: Account;
   readonly closing: Minor;
@@ -88,6 +98,8 @@ export interface AccountDayReport {
   readonly interest: ReadonlyArray<InterestRecord>;
   /** The INTEREST entry, on the day interest is capitalized. */
   readonly capitalized?: Entry;
+  /** Past days whose closing balance changed since we last reported them. */
+  readonly restated: ReadonlyArray<Restatement>;
 }
 
 export interface DayReport {
@@ -104,6 +116,8 @@ export class Engine {
   readonly ledger = new Ledger();
   readonly authorizations = new AuthorizationBook();
   readonly #interest: InterestRecord[] = [];
+  /** Last closing balance we reported for each (account, value day). */
+  readonly #reported = new Map<AccountId, Map<Day, Minor>>();
   readonly #config: EngineConfig;
   readonly #accounts: ReadonlyMap<AccountId, Account>;
   readonly #reports: DayReport[] = [];
@@ -358,6 +372,7 @@ export class Engine {
     // Interest for the last day is accrued on the balance before capitalization.
     const capitalized =
       today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
+    const restated = this.#restatements(account.id, today);
     const closing = this.ledger.balance(account.id, { valueDay: today });
     const activeHolds = this.authorizations.activeHolds(account.id);
     return {
@@ -368,6 +383,7 @@ export class Engine {
       fees,
       interest,
       ...(capitalized === undefined ? {} : { capitalized }),
+      restated,
     };
   }
 
@@ -489,5 +505,21 @@ export class Engine {
       valueDay: today,
       source: 'day-close',
     });
+  }
+
+  #restatements(account: AccountId, today: Day): Restatement[] {
+    let reported = this.#reported.get(account);
+    if (reported === undefined) {
+      reported = new Map();
+      this.#reported.set(account, reported);
+    }
+    const restated: Restatement[] = [];
+    for (let d = FIRST_DAY; d <= today; d++) {
+      const after = this.ledger.balance(account, { valueDay: d });
+      const before = reported.get(d);
+      if (before !== undefined && before !== after) restated.push({ valueDay: d, before, after });
+      reported.set(d, after);
+    }
+    return restated;
   }
 }

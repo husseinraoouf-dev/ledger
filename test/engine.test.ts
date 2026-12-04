@@ -483,3 +483,38 @@ describe('Engine: capitalization', () => {
     }),
   );
 });
+
+describe('Engine: restatements', () => {
+  it.effect('Day 5 shows how E7 and its fees rewrote Days 2-4', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8) yield* Effect.result(engine.submit(e));
+      expect(engine.closeDay().accounts[0]?.restated).toEqual([
+        { valueDay: 2, before: 25_000, after: -39_500 }, // -370.00 - 25.00 fee
+        { valueDay: 3, before: 65_000, after: 500 },
+        { valueDay: 4, before: 46_500, after: -20_500 }, // -180.00 - 25.00 fee
+      ]);
+    }),
+  );
+
+  it.effect('Day 6 shows E9 and the fee refunds putting them back', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.run([...throughE8, reverse('E9', 6, 'E7', 2)]);
+      expect(engine.reports.at(-1)?.accounts[0]?.restated).toEqual([
+        { valueDay: 2, before: -39_500, after: 25_000 },
+        { valueDay: 3, before: 500, after: 65_000 },
+        { valueDay: 4, before: -20_500, after: 46_500 },
+        { valueDay: 5, before: -23_000, after: 46_500 },
+      ]);
+    }),
+  );
+
+  it.effect('no restatement is reported when nothing back-valued arrived', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.run(throughE8.slice(0, 6));
+      expect(engine.reports.slice(0, 4).flatMap((r) => r.accounts[0]?.restated ?? [])).toEqual([]);
+    }),
+  );
+});

@@ -97,3 +97,10 @@ The reversal uses the value day given in the event. E9's is Day 2, the same as E
   - ACC-001 capitalizes **1.03 AED** and closes Day 6 at **466.03**.
   - ACC-002: the late E10 restates Day 5 from 0 to 10.000. That gives a +0.004 adjustment and a 0.004 accrual on Day 6, so **0.008 BHD** is capitalized and it closes at **10.008**.
 - Two earlier tests now include the capitalized interest in their Day 6 closing balance (651.24 for the credits-only test, 466.03 for the fee test). I dropped one weak test I had drafted; the invariant check in the code covers it.
+
+**10:32 — Engine, part 7: restatement report.** Each close compares every past day's closing balance with the value it last reported, and lists the ones that changed (before → after). These are the "restated" lines in the per-day output.
+
+- **Day 5's close (after E7 and its fees):** Day 2 250.00 → −395.00, Day 3 650.00 → 5.00, Day 4 465.00 → −205.00.
+- **Day 6's close (after E9, the fee refunds and capitalization):** Day 2 → 250.00, Day 3 → 650.00, Day 4 → 465.00, Day 5 −230.00 → 465.00.
+- Days 1–4 report no restatements, because nothing back-valued arrived.
+- The comparison is against what was _reported_, not against the ledger as of an earlier booking day. That is deliberate: it shows the reader what changed since they last saw the numbers.
