@@ -2,7 +2,7 @@
 // not just the spec's. Streams come from test/support/streams.ts.
 
 import { describe, expect, it } from '@effect/vitest';
-import { Effect, Result } from 'effect';
+import { Effect, Result, Schema } from 'effect';
 import { Engine } from '../src/engine.ts';
 import type { Entry } from '../src/ledger.ts';
 import { divRoundHalfUp, parse } from '../src/money.ts';
@@ -121,6 +121,56 @@ describe('Engine: properties over random streams', () => {
           }
         }
         expect(engine.authorizations.activeHolds(ACC)).toBe(open);
+      }),
+    runs,
+  );
+});
+
+describe('Engine: reversal property', () => {
+  // Credits and debits only. With authorizations in the stream, a reversal can't
+  // undo a decision already sent (test/failing/), so that part is left out here.
+  const postingsOnly = steps({ kinds: ['Credit', 'Debit'] });
+
+  /** What should come back: every day's closing, every day's net fee, and the interest. */
+  const outcome = (engine: Engine) =>
+    days.map((d) => ({
+      day: d,
+      closing: engine.ledger.balance(ACC, { valueDay: d }),
+      netFee: engine.ledger
+        .forAccount(ACC)
+        .filter((e) => isFee(e) && e.valueDay === d)
+        .reduce((sum, e) => sum + e.amount, 0),
+      interest: engine.interest
+        .filter((r) => r.account === ACC && r.forDay === d)
+        .reduce((sum, r) => sum + r.amount, 0),
+    }));
+
+  it.effect.prop(
+    'reversing any credit or debit on Day 6 ends as if it had never been booked',
+    { s: postingsOnly, pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 })) },
+    ({ s, pick }) =>
+      Effect.gen(function* () {
+        const events = toEvents(s);
+        if (events.length === 0) return;
+        const target = events[pick % events.length];
+        if (target === undefined) return;
+
+        const real = new Engine(config);
+        yield* real.run([
+          ...events,
+          {
+            _tag: 'Reversal',
+            id: 'REV',
+            day: 6,
+            account: ACC,
+            target: target.id,
+            valueDay: target.valueDay,
+          },
+        ]);
+        const without = new Engine(config);
+        yield* without.run(events.filter((e) => e.id !== target.id));
+
+        expect(outcome(real)).toEqual(outcome(without));
       }),
     runs,
   );

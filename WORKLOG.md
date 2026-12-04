@@ -219,3 +219,9 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 
 - **Day 6 fee before capitalization.** The fee test runs before the Day 6 interest credit, so a Day 6 at −0.20 is charged even when 2.00 of interest follows. The fee property failed to find this, because the window is only as wide as the interest earned. I found it by reasoning about the close order, and confirmed it with a direct case, now a unit test. Kept the current order (one closing balance for all end-of-day rules) and documented the alternative. **Open for decision.**
 - **A reversal can be value-dated before its target.** The generator produces this and the engine accepts it. No property breaks, but it makes no business sense. Documented, not fixed yet.
+
+**16:55 — Reversal property.** Generalizes the passing half of the failing test: on any random stream of credits and debits (with back-valued and late ones), reversing one of them on Day 6 ends with the same closing balance, net fee and interest on every day as a stream where it was never booked.
+
+- **Authorizations left out on purpose.** With them in the stream, a reversal can't undo a decline already sent; that is what `test/failing/` shows.
+- **Deep run:** 5,000 streams, all pass.
+- **Checked it can fail.** With fee refunds switched off in the engine (the "fees stand" policy from REJECTED.md), this property and the fee property both fail. The reversal property shrinks to a single 0.01 debit on Day 1, reversed on Day 6, which still leaves fees charged. Restored the engine afterwards.
