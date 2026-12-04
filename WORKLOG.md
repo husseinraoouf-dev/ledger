@@ -104,3 +104,18 @@ The reversal uses the value day given in the event. E9's is Day 2, the same as E
 - **Day 6's close (after E9, the fee refunds and capitalization):** Day 2 → 250.00, Day 3 → 650.00, Day 4 → 465.00, Day 5 −230.00 → 465.00.
 - Days 1–4 report no restatements, because nothing back-valued arrived.
 - The comparison is against what was _reported_, not against the ledger as of an earlier booking day. That is deliberate: it shows the reader what changed since they last saw the numbers.
+
+**10:32 — The spec's stream as data, plus an end-to-end replay test.** `src/stream.ts` holds the two accounts, the rules (fee AED 25.00 = 2500 fils, interest 4/10000, six days) and E1–E10 in the spec's order. `test/stream.test.ts` replays the whole stream and pins:
+
+- ACC-001 closing per day: 250.00, 250.00, 650.00, 465.00, −230.00, 466.03.
+- ACC-002: 0 through Day 5, then 10.008 on Day 6. E10 is booked on Day 6 and flagged late.
+- Outcomes:
+  - Day 1: E1, E2 booked.
+  - Day 2: E3 approved.
+  - Day 3: E4 booked.
+  - Day 4: E5 settled; E6 rejected.
+  - Day 5: E7 booked; E8 declined.
+  - Day 6: E9 reversed; E10 booked.
+- The only error in the window is `UnknownAuthorization` for Auth-Z on Day 4.
+
+Every number matches the hand calculation from the design discussion, except the E8 available balance I corrected earlier (−155.00).
