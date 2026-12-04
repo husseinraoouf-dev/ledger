@@ -153,33 +153,33 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - Explains why `pnpm test` is green while `pnpm test:failing` is red.
 - Uses a real excerpt of Day 5's output, so the example can't drift from what the code prints. Rechecked it against a fresh `pnpm replay`.
 
-**14:55 — NUMBERS.md.** Every constant, split into those the rules fix and those chosen here, plus a derivation table for every number the replay prints.
+**14:47 — NUMBERS.md.** Every constant, split into those the rules fix and those chosen here, plus a derivation table for every number the replay prints.
 
 - For the fixed ones (fee, rate, precision, window, thresholds), "why not half" became "how is it represented, and what would change". Worked through it: a fee of 12.50 charges the same three days. The count only changes above 30.00, Day 3's balance before Day 2's fee. Half the rate gives 0.50 instead of 1.03.
 - For the chosen ones: half-up rounding (and a check that this stream has no ties, so half-even would give identical numbers), leftover unit to the first instalment, and rounding interest per day. Per-day rounding gives 1.03; rounding the raw 1.018 once at the end would give 1.02.
 - Caught an overclaim in my own draft: I had written that tests cover all three zero boundaries. Only the approval one has a test; the text now says so.
 
-**15:10 — AMBIGUITIES.md.** 34 entries, grouped by fees, interest, ordering and timing, authorizations, reversals, and amounts. Each one gives the question, the alternatives, the choice, and what would change under the other reading.
+**14:49 — AMBIGUITIES.md.** 34 entries, grouped by fees, interest, ordering and timing, authorizations, reversals, and amounts. Each one gives the question, the alternatives, the choice, and what would change under the other reading.
 
 - The two that change printed numbers get the most space. The first is the E9 fee refund (item 6). It is written up as a consequence of the general fee rule, not a special case. It also states what we can't know: why E7 was reversed, which a production system would carry as a reason code. The second is the fee value-date reading (item 1).
 - Writing it surfaced a point I hadn't made explicit: reassessing back-dated days (item 3) is a separate choice from how the fee is value-dated (item 1). Testing only the current day would have given "one fee", but on Day 5, not Day 2.
 - Removed a claim from my draft of item 25 (that a settlement's value date could make available double-count). Forward value dates are refused, so it can't happen.
 - Fixed the anchor in NUMBERS.md that links to item 8.
 
-**15:25 — REJECTED.md.** Two parts.
+**14:50 — REJECTED.md.** Two parts.
 
 - **Criteria:** all eight in one table, then the reasoning for the four refused (2, 6, 7, 8) and notes on 4 (accepted; production would post to suspense) and 5 (accepted, but its premise never happens). Criterion 2 shows a per-day table of where the three fees come from. Criterion 6 separates what returns (balances, net fees, interest) from what doesn't (the record, the fees under the other policy, and Auth-B).
 - **Approaches dropped mid-build:** the first toolchain and the restart; "fees stand after a reversal"; accruals without adjustments (0.84); the failing test as first planned (it would have passed once fee refunds went in, which led to Auth-B); the one-step engine rebuilt in seven stages; the `detail` strings; a test that proved nothing; and my −205.00 hand-calculation slip.
 - Kept "re-sorting the stream" and "fee value-dated to the processing day" in a separate section. They were weighed at design time but never built, so listing them as mid-build changes would overstate it.
 
-**15:50 — Tests for the zero boundaries.** NUMBERS.md admitted that only the approval boundary (`>= 0`) had a test. Added the other two to `test/engine.test.ts`:
+**15:06 — Tests for the zero boundaries.** NUMBERS.md admitted that only the approval boundary (`>= 0`) had a test. Added the other two to `test/engine.test.ts`:
 
 - **Fee:** a day closing at exactly 0.00 is not charged; one at −0.01 is.
 - **Interest:** 0.00 and −100.00 earn nothing; 25.00 earns 0.01.
 - **Checked each test by breaking the code on purpose.** Changing the fee rule to `<= 0` makes the new fee test fail, plus three others, because the BHD account sitting at 0.000 would then need a fee. For interest, the check showed my first draft was useless. Exactly 0.00 earns 0 under `> 0` and `>= 0` alike, and −0.01 × 0.04% rounds to 0 too, so no mutation could make that test fail. Rewrote it around a −100.00 day, which would accrue −0.04 without the guard; with the guard removed, the test now fails. The 0.00 line stays, with a comment saying it documents the rule and can't discriminate.
 - Updated NUMBERS.md to say exactly that.
 
-**16:10 — Property tests for the money module, and a bug they found.** `test/money.properties.test.ts`, using `it.prop` from `@effect/vitest` with inputs generated from Schemas by Effect's built-in `Arbitrary`. No new dependency.
+**15:11 — Property tests for the money module, and a bug they found.** `test/money.properties.test.ts`, using `it.prop` from `@effect/vitest` with inputs generated from Schemas by Effect's built-in `Arbitrary`. No new dependency.
 
 - **Properties:**
   - `split` conserves the total, its shares differ by at most one unit, and the larger shares come first.
@@ -192,7 +192,7 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - **Lint:** registered `it.prop` and `it.effect.prop` as test blocks for `vitest/no-standalone-expect`, and moved the BigInt reference function to module scope.
 - NUMBERS.md now describes the new formula and records the old one.
 
-**16:40 — Property tests for the engine.** `test/support/streams.ts` generates random valid streams for ACC-001:
+**15:14 — Property tests for the engine.** `test/support/streams.ts` generates random valid streams for ACC-001:
 
 - processing days move forward, with deliberately late events listed after a later day has started;
 - value days are up to 3 days back;
@@ -220,21 +220,21 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - **Day 6 fee before capitalization.** The fee test runs before the Day 6 interest credit, so a Day 6 at −0.20 is charged even when 2.00 of interest follows. The fee property failed to find this, because the window is only as wide as the interest earned. I found it by reasoning about the close order, and confirmed it with a direct case, now a unit test. Kept the current order (one closing balance for all end-of-day rules) and documented the alternative. **Open for decision.**
 - **A reversal can be value-dated before its target.** The generator produces this and the engine accepts it. No property breaks, but it makes no business sense. Documented, not fixed yet.
 
-**16:55 — Reversal property.** Generalizes the passing half of the failing test: on any random stream of credits and debits (with back-valued and late ones), reversing one of them on Day 6 ends with the same closing balance, net fee and interest on every day as a stream where it was never booked.
+**15:14 — Reversal property.** Generalizes the passing half of the failing test: on any random stream of credits and debits (with back-valued and late ones), reversing one of them on Day 6 ends with the same closing balance, net fee and interest on every day as a stream where it was never booked.
 
 - **Authorizations left out on purpose.** With them in the stream, a reversal can't undo a decline already sent; that is what `test/failing/` shows.
 - **Deep run:** 5,000 streams, all pass.
 - **Checked it can fail.** With fee refunds switched off in the engine (the "fees stand" policy from REJECTED.md), this property and the fee property both fail. The reversal property shrinks to a single 0.01 debit on Day 1, reversed on Day 6, which still leaves fees charged. Restored the engine afterwards.
 
-**17:00 — Lint fix.** The previous commit went in with a lint error (`consistent-function-scoping` on the `outcome` helper): my commit command didn't stop on a failed `pnpm check`. Moved the helper to module scope. From now on I commit only after `pnpm check` exits 0.
+**15:15 — Lint fix.** The previous commit went in with a lint error (`consistent-function-scoping` on the `outcome` helper): my commit command didn't stop on a failed `pnpm check`. Moved the helper to module scope. From now on I commit only after `pnpm check` exits 0.
 
-**17:10 — Docs for the property tests.**
+**15:15 — Docs for the property tests.**
 
 - **README:** what the property tests check, where the random streams come from, and how to read a failure: the shrunk input, plus a replay token that reruns exactly that case.
 - **REJECTED.md**, three more dropped approaches: the old rounding formula; the fixed-seed plan (dropped because a random seed is what found the bug, and the replay token keeps failures reproducible); and the first, muddled authorization property.
 - The Day 6 and reversal-value-day findings were already recorded in AMBIGUITIES.md (items 35, 36) with the engine property commit.
 
-**17:45 — Day 6 fee now tested after the interest credit (AMBIGUITIES #35).**
+**15:26 — Day 6 fee now tested after the interest credit (AMBIGUITIES #35).**
 
 - **Research first.** No standard states the rule. The available sources lean toward testing after interest is credited:
   - M&T Bank credits interest at the end of the nightly batch, posts fees last, and posts overdraft fees the next business day on the completed day.
@@ -250,7 +250,7 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   - The fee property no longer needs its interest exception; it is now the plain rule.
   - `pnpm check`: 77 tests. Deep run: 5,000 streams per property, all pass.
 
-**18:00 — Refuse reversals value-dated before their target (AMBIGUITIES #36).** The random streams had shown that the engine accepted a reversal dated before the entry it undoes, which puts a credit on days where there was nothing to cancel. `#reverse` now fails with `ReversalTargetInvalid` when the reversal's value day is earlier than the target's. The same or a later value day is still allowed.
+**15:28 — Refuse reversals value-dated before their target (AMBIGUITIES #36).** The random streams had shown that the engine accepted a reversal dated before the entry it undoes, which puts a credit on days where there was nothing to cancel. `#reverse` now fails with `ReversalTargetInvalid` when the reversal's value day is earlier than the target's. The same or a later value day is still allowed.
 
 - **New unit test:** a debit value-dated Day 3, reversed with value Day 2, is refused and nothing is posted. Reversed with value Day 4, it is accepted.
 - **Test bug in my first draft:** I forgot that Day 3, closing at −100.00, is charged a fee when Day 3 closes, so its balance is −125.00, not −100.00. Fixed the expectations.
@@ -258,7 +258,7 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - Replay output byte-identical (E9 and E7 share value Day 2). `pnpm check`: 78 tests.
 - Updated AMBIGUITIES items 26 and 36.
 
-**18:20 — Scale benchmark, before any optimization.** Measuring first, so the scale changes for the architecture doc start from numbers, not guesses.
+**15:47 — Scale benchmark, before any optimization.** Measuring first, so the scale changes for the architecture doc start from numbers, not guesses.
 
 - `src/scale.ts` (`pnpm scale`) generates deterministic synthetic streams (fixed-seed PRNG): N accounts, 10 events per account per day, 5% back-valued up to 3 days. It times `engine.run`. `--quick` skips the largest cases.
 - **Baseline:**
@@ -271,7 +271,7 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 
 - 10× the events costs ~47× the time; a 5× longer window costs ~70×. That is the superlinear growth predicted: every balance query scans every entry in the ledger, all accounts included, and every close re-walks every day back to Day 1. The 100× case (1,000 accounts) is running in the background.
 
-**18:40 — Indexes by id and by account.** No behaviour change; the replay output is byte-identical and all 78 tests pass.
+**15:48 — Indexes by id and by account.** No behaviour change; the replay output is byte-identical and all 78 tests pass.
 
 - **Ledger:** entries indexed by id (`find`, the duplicate check), by account (`forAccount`, and `balance` now scans only that account's entries), and by reversal target (`reversalOf`, replacing a full scan in `#reverse`).
 - **Authorizations:** the derived view of each authorization and each account's open-hold total are kept up to date as records are appended, instead of being rebuilt by replaying the whole log on every `get` / `activeHolds`. The append-only log stays the source; the view is derived from it as records arrive.
@@ -288,7 +288,7 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - **The lesson for the architecture doc:** the first thing to break at 100× was not append-only itself. It was every query scanning every account. Accounts never interact, so partitioning by account is the first, cheapest fix.
 - Volume now scales about linearly (10× events ≈ 5× time). Window length is still superlinear (3× days ≈ 10× time): each close walks every day back to Day 1, and each balance re-sums the account's entries. Checkpoints and a back-value horizon come next.
 
-**18:55 — Checkpoints: closing balance per value day, kept current.** `Ledger` now keeps each account's closing balance per value day. An entry adds its amount to its value day and every later day. For a back-valued entry that is the same delta a recomputation would find, so balance queries become lookups. Net fees per value day are kept the same way.
+**15:49 — Checkpoints: closing balance per value day, kept current.** `Ledger` now keeps each account's closing balance per value day. An entry adds its amount to its value day and every later day. For a back-valued entry that is the same delta a recomputation would find, so balance queries become lookups. Net fees per value day are kept the same way.
 
 - `balance()` uses the checkpoints for the common "as known now" question. Past views (`asOfDay`) and exclusions still sum the entries, so the bitemporal query is unchanged.
 - Fee assessment uses `closing(d) − netFees(d)` instead of summing with an exclusion filter.
@@ -304,7 +304,7 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 
 - **Trade-off:** a back-valued entry now costs O(days after its value day) to append, instead of O(1). That is the right way round, because reads (every close, every authorization) far outnumber back-valued writes. It is also why an unbounded back-value range is a cost, not just a risk: the horizon comes next.
 
-**19:20 — Back-value horizon (locked periods).** New optional `backValueHorizon` in the engine config. Value days older than `today − horizon` are locked. An entry asking for one is booked on the earliest open day, with `requestedValueDay` kept on the entry and printed (`value Day X is locked: booked value Day Y`). Each close now re-checks only the open days for fees, interest adjustments and restatements. The capitalization check still covers the whole window.
+**15:52 — Back-value horizon (locked periods).** New optional `backValueHorizon` in the engine config. Value days older than `today − horizon` are locked. An entry asking for one is booked on the earliest open day, with `requestedValueDay` kept on the entry and printed (`value Day X is locked: booked value Day Y`). Each close now re-checks only the open days for fees, interest adjustments and restatements. The capitalization check still covers the whole window.
 
 - **Spec's config: 4.** E9 is value-dated four days back, so 4 is the smallest horizon that keeps the replay identical. Ran 5, 4, 3 and 2: 5 and 4 are byte-identical, 3 and 2 differ.
 - **The "half" case (2) is in NUMBERS.md.** E7 lands on Day 3. Then E9 can only reverse from Day 4, so Day 3 stays at 30.00 forever, and the customer gets 0.78 interest instead of 1.03. That 0.25 is what a horizon pushes onto manual compensation. It is not a bug: it is what "locked" means.
@@ -316,7 +316,7 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - **Benchmark:** added the window cases with a 3-day horizon. At 90 days: 1,496 → 1,124 ms. A modest gain, because the checkpoints already made each re-checked day cheap. What the horizon really buys is a cost per close that stays fixed however long the history grows, and a hard edge on what can be restated.
 - AMBIGUITIES item 37: reject, book today, or book on the first open day (chosen).
 
-**19:50 — Back-valuation control: maker-checker plus an exception report.**
+**15:54 — Back-valuation control: maker-checker plus an exception report.**
 
 - **Maker-checker:**
   - Events may carry `approval: { approvedBy, reason }`. The reason is one of BANK_ERROR, CUSTOMER_DISPUTE, LATE_PRESENTMENT, OPERATIONAL_CORRECTION.
@@ -334,9 +334,9 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   - the stream test pins the whole report.
   - 87 tests.
 
-**19:55 — Docs for the control.** README output table (the new report section), NUMBERS (threshold 0 and why 'report' mode for the replay), AMBIGUITIES items 38 (the control on a stream with no approvals) and 39 (how far "decisions it would have flipped" recomputes: first order, and why).
+**15:54 — Docs for the control.** README output table (the new report section), NUMBERS (threshold 0 and why 'report' mode for the replay), AMBIGUITIES items 38 (the control on a stream with no approvals) and 39 (how far "decisions it would have flipped" recomputes: first order, and why).
 
-**20:30 — Removed the clamping horizon; the back-valuation control is now a back-value limit.** Checked how real cores handle back-dated entries before going further (sources in the next docs commit):
+**16:04 — Removed the clamping horizon; the back-valuation control is now a back-value limit.** Checked how real cores handle back-dated entries before going further (sources in the next docs commit):
 
 - **Oracle FLEXCUBE** has a "Back Value Days" limit in calendar days. Beyond it, the bank chooses Error (blocked), Override (posted, override logged) or Ignore (no check).
 - **No system I found moves an entry's value date.** My horizon did exactly that: it moved an entry dated into a locked period to the first open day. That quietly changed the economics (the "half the horizon" case lost the customer 0.25 of interest), and it duplicated what the control should do.
@@ -355,7 +355,7 @@ The changes:
 
 The horizon's other job, bounding the work at each close, moves to the next commit, done the way the cores do it: recheck only from the earliest value day actually touched.
 
-**20:45 — The close re-checks only from the earliest value day touched.** This is how T24's end-of-day works: it processes today's entries (`ACCT.ENT.TODAY`) into value-dated balances, and recalculates interest from a back-value date only when a back-valued entry arrives. Each account now records the earliest value day any event touched since its last close. The close re-checks fees, interest adjustments and restatements from that day, or only today if nothing was back-valued. Earlier days were fully settled at a previous close and haven't changed.
+**16:05 — The close re-checks only from the earliest value day touched.** This is how T24's end-of-day works: it processes today's entries (`ACCT.ENT.TODAY`) into value-dated balances, and recalculates interest from a back-value date only when a back-valued entry arrives. Each account now records the earliest value day any event touched since its last close. The close re-checks fees, interest adjustments and restatements from that day, or only today if nothing was back-valued. Earlier days were fully settled at a previous close and haven't changed.
 
 - **Replay:** byte-identical. 84 tests pass.
 - **Deep run:** 5,000 streams per property (35,000 in all), all pass.
@@ -370,7 +370,7 @@ The horizon's other job, bounding the work at each close, moves to the next comm
 
   Run time is now linear in events (about 15.5 µs per event at 6 days and at 90). The gain is small here because the synthetic stream back-values 5% of events, so most accounts are touched every day, and the checkpoints had already made each re-checked day cheap. What changed is the shape: an account with no back-valued entry now costs one day per close, not its whole history.
 
-**21:00 — Docs for the back-value limit and the delta-based close.** Research into how cores handle back-valued entries, now in the docs with sources:
+**16:06 — Docs for the back-value limit and the delta-based close.** Research into how cores handle back-valued entries, now in the docs with sources:
 
 - **Temenos T24** keeps value-dated balances in `ACCT.ACTIVITY`, updated at end of day from today's entries only.
 - **Finacle and Oracle FLEXCUBE** recalculate interest from a back-value date when a back-valued entry arrives. Interest for a period already paid is posted in the current period, never back into the paid one.
@@ -385,7 +385,7 @@ Doc changes:
 - **README:** control report row updated.
 - **REJECTED:** "a back-value horizon that moved value dates", with the 0.78 vs 1.03 cost and the sources that led to dropping it.
 
-**21:15 — The pre-optimization 100× run, stopped unfinished.** The baseline code (snapshot taken before the indexes commit) ran the 1,000-account, 6-day case (60,000 events) in the background. I stopped it after **53 minutes (3,186 s) without finishing**. So the baseline at 100× is "more than 53 minutes". After the indexes, checkpoints and touched-range close, the same case runs in under 1 second (895–1,045 ms). That fills the "(baseline still running)" cell in the 18:40 table.
+**16:40 — The pre-optimization 100× run, stopped unfinished.** The baseline code (snapshot taken before the indexes commit) ran the 1,000-account, 6-day case (60,000 events) in the background. I stopped it after **53 minutes (3,186 s) without finishing**. So the baseline at 100× is "more than 53 minutes". After the indexes, checkpoints and touched-range close, the same case runs in under 1 second (895–1,045 ms). That fills the "(baseline still running)" cell in the 18:40 table.
 
 | 1,000 accounts, 6 days (60,000 events) | Time                           |
 | -------------------------------------- | ------------------------------ |
@@ -393,3 +393,5 @@ Doc changes:
 | After                                  | 0.9–1.0 s                      |
 
 Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopped run is consistent with quadratic-or-worse growth.
+
+**16:40 — Corrected the timestamps of the entries from 14:47 onward.** I had been writing those times as estimates instead of reading the clock, and they ran ahead of reality by up to four and a half hours (the 100× entry said 21:15; it was 16:40). Each entry was committed together with the work it describes, so each one now carries its commit's time from `git log`. The content of the entries is unchanged. From here on, each entry's time comes from `date` when it is written.
