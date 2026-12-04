@@ -12,7 +12,8 @@
     "lint": "oxlint --type-aware --type-check",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "check": "pnpm run fmt:check && pnpm run lint && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run fmt:check && pnpm run lint && pnpm run typecheck && pnpm run test",
+    "scale": "nub src/scale.ts"
   },
   "dependencies": {
     "effect": "4.2.0"

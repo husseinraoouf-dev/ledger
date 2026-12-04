@@ -257,3 +257,16 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - The generator keeps producing such reversals; they now exercise the refusal path. The reversal property already used the target's own value day, so it is unaffected.
 - Replay output byte-identical (E9 and E7 share value Day 2). `pnpm check`: 78 tests.
 - Updated AMBIGUITIES items 26 and 36.
+
+**18:20 — Scale benchmark, before any optimization.** Measuring first, so the scale changes for the architecture doc start from numbers, not guesses.
+
+- `src/scale.ts` (`pnpm scale`) generates deterministic synthetic streams (fixed-seed PRNG): N accounts, 10 events per account per day, 5% back-valued up to 3 days. It times `engine.run`. `--quick` skips the largest cases.
+- **Baseline:**
+
+  | Accounts | Days | Events | Time |
+  |---|---|---|---|
+  | 10 | 6 | 600 | 65 ms |
+  | 100 | 6 | 6,000 | 3,083 ms |
+  | 100 | 30 | 30,000 | 220,678 ms |
+
+- 10× the events costs ~47× the time; a 5× longer window costs ~70×. That is the superlinear growth predicted: every balance query scans every entry in the ledger, all accounts included, and every close re-walks every day back to Day 1. The 100× case (1,000 accounts) is running in the background.
