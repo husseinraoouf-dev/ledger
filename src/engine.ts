@@ -169,6 +169,12 @@ export class Engine {
   #outcomes: EventOutcome[] = [];
   #dayErrors: EngineError[] = [];
   #backValued: BackValueException[] = [];
+  /**
+   * Per account, the earliest value day touched by an event since the last close.
+   * A close only re-checks from there: earlier days can't have changed. Without
+   * back-valued entries that is just today, however long the history.
+   */
+  readonly #touchedFrom = new Map<AccountId, Day>();
 
   constructor(config: EngineConfig) {
     this.#config = config;
@@ -209,6 +215,10 @@ export class Engine {
       const outcome: EventOutcome = { ...applied.success, late };
       this.#outcomes.push(outcome);
       this.#recordBackValue(outcome);
+      for (const e of outcome.entries) {
+        const from = this.#touchedFrom.get(e.account);
+        if (from === undefined || e.valueDay < from) this.#touchedFrom.set(e.account, e.valueDay);
+      }
       return outcome;
     });
   }
@@ -478,12 +488,16 @@ export class Engine {
     //    balance including the interest credit. A fee on a negative day can't
     //    change any interest (that day earns 0 either way), so nothing loops.
     // Before the last day nothing posts after step 1, so the order is the same.
-    const fees = this.#assessFees(account, today, FIRST_DAY, today - 1);
-    const interest = this.#accrueInterest(account, today);
+    // Days before the earliest one touched since the last close were fully settled
+    // then and haven't changed, so the re-check starts there (today if untouched).
+    const from = Math.min(this.#touchedFrom.get(account.id) ?? today, today);
+    this.#touchedFrom.delete(account.id);
+    const fees = this.#assessFees(account, today, from, today - 1);
+    const interest = this.#accrueInterest(account, today, from);
     const capitalized =
       today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
     fees.push(...this.#assessFees(account, today, today, today));
-    const restated = this.#restatements(account.id, today);
+    const restated = this.#restatements(account.id, today, from);
     const closing = this.ledger.balance(account.id, { valueDay: today });
     const activeHolds = this.authorizations.activeHolds(account.id);
     return {
@@ -569,7 +583,7 @@ export class Engine {
     return total;
   }
 
-  #accrueInterest(account: Account, today: Day): InterestRecord[] {
+  #accrueInterest(account: Account, today: Day, from: Day): InterestRecord[] {
     const recorded: InterestRecord[] = [];
     const record = (r: InterestRecord): void => {
       const frozen = Object.freeze(r);
@@ -583,7 +597,7 @@ export class Engine {
       recorded.push(frozen);
     };
     // Past days first: a back-valued entry may have changed what they earned.
-    for (let d = FIRST_DAY; d < today; d++) {
+    for (let d = from; d < today; d++) {
       const delta = this.dailyInterest(account.id, d) - this.#interestRecordedFor(account.id, d);
       if (delta !== 0) {
         record({
@@ -628,14 +642,14 @@ export class Engine {
     });
   }
 
-  #restatements(account: AccountId, today: Day): Restatement[] {
+  #restatements(account: AccountId, today: Day, from: Day): Restatement[] {
     let reported = this.#reported.get(account);
     if (reported === undefined) {
       reported = new Map();
       this.#reported.set(account, reported);
     }
     const restated: Restatement[] = [];
-    for (let d = FIRST_DAY; d <= today; d++) {
+    for (let d = from; d <= today; d++) {
       const after = this.ledger.balance(account, { valueDay: d });
       const before = reported.get(d);
       if (before !== undefined && before !== after) restated.push({ valueDay: d, before, after });

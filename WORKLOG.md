@@ -354,3 +354,18 @@ The changes:
 - Benchmark: dropped the horizon cases.
 
 The horizon's other job, bounding the work at each close, moves to the next commit, done the way the cores do it: recheck only from the earliest value day actually touched.
+
+**20:45 — The close re-checks only from the earliest value day touched.** This is how T24's end-of-day works: it processes today's entries (`ACCT.ENT.TODAY`) into value-dated balances, and recalculates interest from a back-value date only when a back-valued entry arrives. Each account now records the earliest value day any event touched since its last close. The close re-checks fees, interest adjustments and restatements from that day, or only today if nothing was back-valued. Earlier days were fully settled at a previous close and haven't changed.
+
+- **Replay:** byte-identical. 84 tests pass.
+- **Deep run:** 5,000 streams per property (35,000 in all), all pass.
+- **Mutation check:** forcing the range to "today only" (ignoring the touched day) breaks 24 tests, including the fee, interest and reversal properties. The range is doing real work.
+- **Benchmark:**
+
+  | Window  | Before   | After    |
+  | ------- | -------- | -------- |
+  | 6 days  | 95 ms    | 95 ms    |
+  | 30 days | 457 ms   | 457 ms   |
+  | 90 days | 1,496 ms | 1,401 ms |
+
+  Run time is now linear in events (about 15.5 µs per event at 6 days and at 90). The gain is small here because the synthetic stream back-values 5% of events, so most accounts are touched every day, and the checkpoints had already made each re-checked day cheap. What changed is the shape: an account with no back-valued entry now costs one day per close, not its whole history.
