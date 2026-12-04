@@ -89,6 +89,11 @@ How far back an entry may be value-dated. Older value days are locked: an entry 
 - **In production** the horizon would follow the accounting calendar (for example "the current and previous month are open"), not a day count. The mechanism is the same.
 - **Measured** (`pnpm scale`, 100 accounts, 90 days): 1,496 ms without a horizon, 1,124 ms with a 3-day horizon. The checkpoints had already made each re-checked day cheap. What the horizon adds is a fixed cost per close (at most N + 1 days re-checked, however long the history), and a hard edge on what history can change.
 
+### Back-valuation control: `approvalBeyondDays: 0`, `mode: 'report'`
+
+- **0 days:** every entry value-dated before its booking day needs a second approval. Half of 0 is still 0, so the real question is "why not 1 or more?". In this stream E10 is one day back and E7 three. Any threshold below 1 catches all three, and 1 would let E10 through. A bank would set this per source: card-scheme presentments are routinely a day or two behind and would be exempt, while manual postings would not.
+- **'report', not 'enforce':** the stream's events carry no approvals. Enforcing would reject E7, E9 and E10, which changes every number the spec asks about. So the replay books them and flags them (`NO SECOND APPROVAL`). Unit tests cover 'enforce'.
+
 ### No opening-balance entries
 
 Both accounts open at 0.00 / 0.000, so there is nothing to post. A non-zero opening balance would be an ordinary CREDIT or DEBIT value-dated Day 1.

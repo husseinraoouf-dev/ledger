@@ -333,3 +333,5 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   - report lists only the decision that would flip (Auth-2 at 10.00 left, not Auth-1 at 20.00);
   - the stream test pins the whole report.
   - 87 tests.
+
+**19:55 — Docs for the control.** README output table (the new report section), NUMBERS (threshold 0 and why 'report' mode for the replay), AMBIGUITIES items 38 (the control on a stream with no approvals) and 39 (how far "decisions it would have flipped" recomputes: first order, and why).

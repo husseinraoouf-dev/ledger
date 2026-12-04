@@ -285,3 +285,19 @@ The spec has no locked periods: any day in the window can be restated. A real le
 - **Chosen: C.** It keeps as much of the economic effect as the lock allows, and it treats an entry the same however far past the horizon it is.
 - **Consequence:** locked days never change. A property test checks this on random streams with horizons from 0 to 4: once a day locks, its closing balance never moves again. The difference between the requested and the booked value day is what the back-valuation control reports, and what operations would compensate by hand.
 - **In this stream** nothing is moved: the horizon is 4 and the oldest value day asked for is four days back (E9).
+
+### 38. The back-valuation control on a stream with no approvals
+
+A back-valued entry needs a second approval (maker-checker). The spec's events carry no approver, so:
+
+- **'enforce'** would reject E7, E9 and E10 as `BackValueNotApproved`, and nothing the spec asks about would happen.
+- **Chosen: 'report'** for the replay. The entries are booked as the spec intends, and each one is flagged on its day's control report as `NO SECOND APPROVAL`. 'enforce' is unit-tested.
+- **What counts as back-valued:** any entry whose requested value day is before its booking day. That includes E10: it is late, so it is booked on Day 6 with value Day 5. Authorizations are excluded; they post no entries.
+
+### 39. "Decisions this entry would have flipped": how far to recompute
+
+For each back-valued entry, the control report lists authorizations that were decided _before_ the entry was known, on a day the entry now counts for, and whose decision would differ.
+
+- **First order only:** the check adds the entry's own amount to the available balance recorded at decision time. It ignores the fees the entry causes and other entries that arrived since. A full replay of the alternative history would catch more, at the cost of re-running the past for every back-valued entry. For an operations queue, first order is enough to find the cases worth a look.
+- **"Before it was known"** is tracked by ledger position, not just by day. Auth-B on Day 5 was decided _after_ E7 (booked earlier that day), so E7 doesn't list it. E9 on Day 6 does.
+- **In this stream:** E7 flips Auth-A (approved on Day 2 with 50.00 left; 50.00 − 620.00 = −570.00), and E9 flips Auth-B (declined on Day 5; −245.00 + 620.00 = 375.00). Auth-A was already settled, so for E7 the flag means the bank approved a payment the customer could not afford: credit exposure, not a customer complaint.
