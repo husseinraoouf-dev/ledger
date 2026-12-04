@@ -352,6 +352,23 @@ describe('Engine: overdraft fees', () => {
     }),
   );
 
+  it.effect('a day closing at exactly 0.00 is not negative, so it is not charged', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('X1', 1, '100.00'));
+      yield* engine.submit(debit('X2', 1, '100.00'));
+      const day1 = engine.closeDay();
+      expect(day1.accounts[0]?.closing).toBe(0);
+      expect(day1.accounts[0]?.fees).toEqual([]);
+      // One fil below zero is charged.
+      yield* engine.submit(debit('X3', 2, '0.01'));
+      const day2 = engine.closeDay();
+      expect(feeSummary(day2.accounts[0]?.fees ?? [])).toEqual([
+        { kind: 'FEE', amount: -2_500, valueDay: 2 },
+      ]);
+    }),
+  );
+
   it.effect('a negative BHD account is reported, not charged an invented fee', () =>
     Effect.gen(function* () {
       const engine = new Engine(config);
@@ -388,6 +405,26 @@ describe('Engine: interest accruals', () => {
         [['ACCRUAL', 2, 10]], // 250.00 -> 0.10 (the Auth-A hold doesn't touch the ledger)
         [['ACCRUAL', 3, 26]], // 650.00 -> 0.26
         [['ACCRUAL', 4, 19]], // 465.00 -> 0.186 -> 0.19
+      ]);
+    }),
+  );
+
+  it.effect('only positive balances earn: 0.00 earns nothing, a negative day earns nothing', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('X1', 1, '100.00'));
+      yield* engine.submit(debit('X2', 1, '100.00')); // Day 1 closes at 0.00
+      engine.closeDay();
+      yield* engine.submit(debit('X3', 2, '100.00')); // Day 2 closes at -100.00
+      engine.closeDay();
+      yield* engine.submit(credit('X4', 3, '150.00')); // Day 3: -100.00 - 25.00 fee + 150.00 = 25.00
+      engine.closeDay();
+      expect(engine.reports.map((r) => interestSummary(r.accounts[0]?.interest ?? []))).toEqual([
+        // 0.00 earns 0 whether the rule is "> 0" or ">= 0": this line documents, it can't discriminate.
+        [['ACCRUAL', 1, 0]],
+        // -100.00 would be charged -0.04 without the "positive only" guard. No debit interest.
+        [['ACCRUAL', 2, 0]],
+        [['ACCRUAL', 3, 1]], // 25.00 -> 0.01
       ]);
     }),
   );

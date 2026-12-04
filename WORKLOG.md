@@ -171,3 +171,10 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - **Criteria:** all eight in one table, then the reasoning for the four refused (2, 6, 7, 8) and notes on 4 (accepted; production would post to suspense) and 5 (accepted, but its premise never happens). Criterion 2 shows a per-day table of where the three fees come from. Criterion 6 separates what returns (balances, net fees, interest) from what doesn't (the record, the fees under the other policy, and Auth-B).
 - **Approaches dropped mid-build:** the first toolchain and the restart; "fees stand after a reversal"; accruals without adjustments (0.84); the failing test as first planned (it would have passed once fee refunds went in, which led to Auth-B); the one-step engine rebuilt in seven stages; the `detail` strings; a test that proved nothing; and my −205.00 hand-calculation slip.
 - Kept "re-sorting the stream" and "fee value-dated to the processing day" in a separate section. They were weighed at design time but never built, so listing them as mid-build changes would overstate it.
+
+**15:50 — Tests for the zero boundaries.** NUMBERS.md admitted that only the approval boundary (`>= 0`) had a test. Added the other two to `test/engine.test.ts`:
+
+- **Fee:** a day closing at exactly 0.00 is not charged; one at −0.01 is.
+- **Interest:** 0.00 and −100.00 earn nothing; 25.00 earns 0.01.
+- **Checked each test by breaking the code on purpose.** Changing the fee rule to `<= 0` makes the new fee test fail, plus three others, because the BHD account sitting at 0.000 would then need a fee. For interest, the check showed my first draft was useless. Exactly 0.00 earns 0 under `> 0` and `>= 0` alike, and −0.01 × 0.04% rounds to 0 too, so no mutation could make that test fail. Rewrote it around a −100.00 day, which would accrue −0.04 without the guard; with the guard removed, the test now fails. The 0.00 line stays, with a comment saying it documents the rule and can't discriminate.
+- Updated NUMBERS.md to say exactly that.

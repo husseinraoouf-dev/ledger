@@ -48,7 +48,7 @@ All three are the rules' own wording, not choices:
 | Approve if available after the hold "remains at or above zero" | `after >= 0`  | approved        |
 | Interest on "positive balances only"                           | `closing > 0` | no interest     |
 
-Nothing in the stream lands exactly on 0.00. The approval boundary has a test (`decide` approves a 200.00 hold against 200.00 available). The fee and interest boundaries have no test of their own; they are the `<` and `>` in `#assessFees` and `dailyInterest`.
+Nothing in the stream lands exactly on 0.00, so each boundary has its own test: `decide` approves a 200.00 hold against 200.00 available; a day closing at 0.00 is not charged a fee while one at −0.01 is; and a day at −100.00 earns no interest while 25.00 earns 0.01. For interest, exactly 0.00 can't tell `> 0` from `>= 0` apart (0 × rate is 0 either way), so the test that matters is the negative day: without the guard it would be charged −0.04.
 
 ## Choices made here
 
