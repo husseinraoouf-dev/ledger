@@ -1,0 +1,64 @@
+// Business-level rejections. Each is an expected outcome of replaying bad or
+// conflicting input, so it is a typed failure in the Effect error channel and
+// ends up in the day's "errors" output. Bugs in our own code are not listed
+// here: they throw and become defects.
+
+import { Data } from 'effect';
+import type { AccountId } from './ledger.ts';
+import type { Currency } from './money.ts';
+
+export class UnknownAccount extends Data.TaggedError('UnknownAccount')<{
+  readonly account: AccountId;
+}> {}
+
+export class CurrencyMismatch extends Data.TaggedError('CurrencyMismatch')<{
+  readonly account: AccountId;
+  readonly expected: Currency;
+  readonly got: Currency;
+}> {}
+
+/** A settlement names an authorization the ledger has never seen. */
+export class UnknownAuthorization extends Data.TaggedError('UnknownAuthorization')<{
+  readonly authId: string;
+}> {}
+
+/** A settlement names an authorization that was declined or already settled. */
+export class AuthorizationNotOpen extends Data.TaggedError('AuthorizationNotOpen')<{
+  readonly authId: string;
+  readonly status: string;
+}> {}
+
+/** A settlement names an authorization that belongs to another account. */
+export class AuthorizationAccountMismatch extends Data.TaggedError('AuthorizationAccountMismatch')<{
+  readonly authId: string;
+  readonly authAccount: AccountId;
+  readonly settlementAccount: AccountId;
+}> {}
+
+/** A settlement for more than was held. Out of scope (see AMBIGUITIES.md), so refused. */
+export class SettlementExceedsHold extends Data.TaggedError('SettlementExceedsHold')<{
+  readonly authId: string;
+  readonly held: number;
+  readonly settled: number;
+}> {}
+
+/** A reversal names an entry that does not exist, or one that can't be reversed. */
+export class ReversalTargetInvalid extends Data.TaggedError('ReversalTargetInvalid')<{
+  readonly target: string;
+  readonly reason: string;
+}> {}
+
+export class AlreadyReversed extends Data.TaggedError('AlreadyReversed')<{
+  readonly target: string;
+  readonly by: string;
+}> {}
+
+export type LedgerError =
+  | UnknownAccount
+  | CurrencyMismatch
+  | UnknownAuthorization
+  | AuthorizationNotOpen
+  | AuthorizationAccountMismatch
+  | SettlementExceedsHold
+  | ReversalTargetInvalid
+  | AlreadyReversed;
