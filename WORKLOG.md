@@ -158,3 +158,10 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - For the fixed ones (fee, rate, precision, window, thresholds), "why not half" became "how is it represented, and what would change". Worked through it: a fee of 12.50 charges the same three days. The count only changes above 30.00, Day 3's balance before Day 2's fee. Half the rate gives 0.50 instead of 1.03.
 - For the chosen ones: half-up rounding (and a check that this stream has no ties, so half-even would give identical numbers), leftover unit to the first instalment, and rounding interest per day. Per-day rounding gives 1.03; rounding the raw 1.018 once at the end would give 1.02.
 - Caught an overclaim in my own draft: I had written that tests cover all three zero boundaries. Only the approval one has a test; the text now says so.
+
+**15:10 — AMBIGUITIES.md.** 34 entries, grouped by fees, interest, ordering and timing, authorizations, reversals, and amounts. Each one gives the question, the alternatives, the choice, and what would change under the other reading.
+
+- The two that change printed numbers get the most space. The first is the E9 fee refund (item 6). It is written up as a consequence of the general fee rule, not a special case. It also states what we can't know: why E7 was reversed, which a production system would carry as a reason code. The second is the fee value-date reading (item 1).
+- Writing it surfaced a point I hadn't made explicit: reassessing back-dated days (item 3) is a separate choice from how the fee is value-dated (item 1). Testing only the current day would have given "one fee", but on Day 5, not Day 2.
+- Removed a claim from my draft of item 25 (that a settlement's value date could make available double-count). Forward value dates are refused, so it can't happen.
+- Fixed the anchor in NUMBERS.md that links to item 8.

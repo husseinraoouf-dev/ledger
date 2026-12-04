@@ -15,7 +15,7 @@ Amounts are written in currency units (AED 25.00), but the code stores **integer
   - With 12.50, the same three days are charged (value Days 2, 4 and 5). Day 3 would close at 17.50 instead of 5.00, still positive.
   - The count only changes **above 30.00**. Day 3 closes at 30.00 before Day 2's fee is carried in (650.00 − 620.00), so a fee over 30.00 would push Day 3 negative and add a fourth fee.
   - So the three-fee result, and the refusal of criterion 2, depend on the fee being at most 30.00. At 25.00 the margin is 5.00, which is exactly the Day 3 closing balance in the Day 5 report.
-- **Only AED has a fee.** The rules give the fee in AED, and the BHD account never goes negative here. A BHD fee is not invented; see [AMBIGUITIES.md](AMBIGUITIES.md#the-bhd-account-has-no-overdraft-fee).
+- **Only AED has a fee.** The rules give the fee in AED, and the BHD account never goes negative here. A BHD fee is not invented; see [AMBIGUITIES.md](AMBIGUITIES.md#8-the-bhd-account-has-no-overdraft-fee).
 
 ### Daily interest: 0.04% → `dailyInterest: { numerator: 4, denominator: 10_000 }`
 

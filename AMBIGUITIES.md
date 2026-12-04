@@ -1,0 +1,234 @@
+# AMBIGUITIES
+
+Every point where the rules or the event stream allow more than one reading, the reading chosen, and why.
+Each entry gives the question, the alternatives, the choice, and what changes if you pick differently.
+Where a choice shows up in the output or a test, the entry says where.
+
+Terms used throughout:
+
+- **Booking day:** the processing day on which the ledger learns of an entry.
+- **Value day:** the day the entry counts for when balances are computed.
+- **"As known at end of Day K":** only entries booked on or before Day K.
+
+---
+
+## Overdraft fees
+
+### 1. What "the day assessed" means for a fee's value date
+
+> Fee "assessed once per day per account when that day's closing ledger balance … is negative. Booked with value_date equal to the day assessed."
+
+- **Reading A:** the day assessed is the day whose balance is negative. A fee for Day 2's overdraft is value-dated Day 2, even if it is discovered and booked on Day 5.
+- **Reading B:** the day assessed is the processing day on which the assessment runs. E7's Day 2 overdraft, discovered on Day 5, would get a fee value-dated Day 5.
+- **Chosen: A.** "That day's closing balance" ties the fee to the day being tested, and criterion 2 itself speaks of a fee "assessed, on Day 2", although no processing on Day 2 could have known about E7. Under B a fee would sit on a different day from the overdraft it charges for, and could never be refunded by restating that day.
+- **Shows up:** the Day 5 report books three fees with `value Day 2`, `value Day 4` and `value Day 5`. Fee entry ids carry both days: `FEE:ACC-001:value-day-2:booked-day-5`.
+
+### 2. When fees are assessed: at day close, not when an event arrives
+
+- **Alternatives:** charge a fee as soon as an entry makes a day negative, or test every day once, at the processing day's close.
+- **Chosen: at close.** "Closing ledger balance" only exists once the day is closed. Charging intraday would also charge for overdrafts that a later same-day credit cures.
+- **Consequence:** when E8 arrives on Day 5, E7 is already booked but its fees are not. Auth-B sees available −155.00, not −205.00 or −230.00. It is declined either way, so this reading doesn't change the outcome here, but it is the number printed in the decline line.
+
+### 3. Back-dated days are reassessed, not just the current day
+
+- **Alternative:** only ever test the current processing day. E7 would then cause a single fee, on Day 5, and Days 2 and 4 would never be charged.
+- **Chosen:** at every close, walk all value days from Day 1 to today and charge any day that is negative and has no net fee. Under the rule "assessed when that day's closing balance is negative", a day that turns out to have closed negative should carry a fee, whenever that is learned.
+- **Consequence:** E7 causes three fees (value Days 2, 4 and 5). That is why criterion 2 ("exactly one fee") is refused; see [REJECTED.md](REJECTED.md).
+- **What the alternative would mean:** the outcome would depend on when the bank happened to learn of an entry, not on what the account's balance was. Two customers with identical value-dated histories would pay different fees.
+
+### 4. Does a day's own fee count in that day's balance test?
+
+- The fee is itself an entry with value day ≤ that day, so read literally, "all entries with value_date ≤ that day" includes it.
+- **Chosen: the day's own fee is excluded from its own test.** Otherwise the rule is circular: a day at +10.00 that is charged 25.00 by mistake would close at −15.00 and so "justify" its own fee forever. It could never be refunded. Excluding it makes the test "would this day be negative without its fee?".
+- **Code:** `#assessFees` in `src/engine.ts`, the `exclude: ownFees` filter.
+
+### 5. Do earlier days' fees count in later days' balances?
+
+- **Chosen: yes.** A fee is an ordinary ledger entry, and the rule says all entries with value_date ≤ that day. Day 2's 25.00 fee is part of Day 3's balance.
+- **Consequence:** Day 3, as known at end of Day 5, is 650.00 − 620.00 − 25.00 = **5.00**, not 30.00. Still positive, so no Day 3 fee, but it earns 0.002 → 0.00 interest instead of 0.012 → 0.01. It is also why the fee walk goes day by day in order.
+- **Alternative:** test each day on non-fee entries only. That ignores fees the customer has actually been charged and makes the printed "closing ledger" different from the balance the fee was tested on.
+
+### 6. Does reversing E7 also reverse the fees E7 caused?
+
+The most consequential choice in the ledger.
+
+- **Reading A, fees stand:** the fees were correctly charged on the information available, and a reversal undoes E7 only. The customer keeps paying 75.00.
+- **Reading B, fees follow the balance:** a fee is owed only while the day it charges for is negative. Once E9 restates Days 2, 4 and 5 to positive, those fees are no longer owed and are refunded.
+- **Chosen: B.** Not as a special case for E9: it is the same rule as item 3, run at every close. A fee is charged when a day is negative without one, and refunded with a FEE_REVERSAL when a day with a net fee is no longer negative. E9 is simply the case that exercises the refund.
+- **Why:** under A, the customer pays 75.00 for a debit that the bank itself withdrew. The same overdraft, discovered and corrected the same way, would cost the customer only because of timing. A fee that cannot survive the question "was the account actually overdrawn?" is hard to defend to a customer or a regulator.
+- **What is not known:** the stream says E9 reverses E7, not why. If E7 was a genuine customer debit later charged back by a merchant, a bank could argue the fees were earned. A production system would carry a reason code on the reversal and let policy decide. This ledger applies the customer-favourable rule throughout.
+- **Append-only is kept:** the three FEE entries stay in the ledger, next to three FEE_REVERSAL entries booked Day 6 and value-dated to the original fee days.
+- **Shows up:** Day 6 report, `refunded 25.00 value Day 2/4/5`. Criterion 6 in REJECTED.md.
+
+### 7. "Once per day per account" across repeated assessments
+
+A value day can be tested at many closes: Day 2 is tested at the close of Days 2, 3, 4, 5 and 6.
+"Once" is read as **at most one net fee per value day per account**, whatever the number of assessments. The fee walk checks the net of fees and refunds already booked for that value day before charging again. So Day 5's close charges Day 2's fee, and Day 6's close does not charge it a second time.
+
+### 8. The BHD account has no overdraft fee
+
+- The only fee in the rules is in AED. ACC-002 is a BHD account.
+- **Alternatives:** charge AED 25.00 to a BHD account (impossible without a cross-currency entry); convert it at some rate (no rate is given, and inventing one is worse than leaving it out); charge BHD 25.000 (no basis in the rules); or charge nothing.
+- **Chosen:** charge nothing, and if a BHD account ever closes a day negative, report `OverdraftFeeNotConfigured` in that day's errors. The gap is then visible instead of silently ignored.
+- **In this stream** ACC-002 never goes below 0.000, so the error never appears.
+
+---
+
+## Interest
+
+### 9. Interest on days restated by back-valued entries
+
+Each day's interest depends on that day's closing balance, and E7, E9 and E10 change past closing balances.
+
+- **Reading A, accruals are final:** record each day's accrual when the day closes and never revisit it. ACC-001 would capitalize **0.84**.
+- **Reading B, recompute on the final balances:** recompute every day at the end and capitalize the sum, with no record of what was accrued along the way.
+- **Chosen: C, lock and adjust.** Each day's accrual is recorded when it closes and never changed. At each later close, every past day is recomputed on its restated balance, and any difference is recorded as an ADJUSTMENT dated today. This is how core banking systems handle back-valued entries: the daily accrual report stays true as of the day it was produced, and the corrections are visible.
+- **Result:** the same total as B (**1.03**) with the audit trail of A. Day 5 records −0.55 for Days 2–4, Day 6 records +0.74 for Days 2–5, plus Day 6's 0.19.
+- **Why not A:** 0.84 is not the sum of rounded daily accruals on the account's actual daily balances, so it breaks the exact-sum rule. It underpays the customer 0.19 for Day 5, which was really at 465.00.
+
+### 10. What balance interest is computed on
+
+- **Chosen:** the day's closing ledger balance, as now known, including fees and any back-valued entries.
+- **Holds are ignored,** because the rules say "closing ledger balance", and a hold is not in the ledger. Auth-A's 200.00 hold on Days 2–3 does not reduce interest.
+- **Fees count:** Day 3's 5.00 (after Day 2's fee) earns 0.002 → 0.00. After E9 and the refunds, Day 3 is 650.00 and earns 0.26 again.
+
+### 11. Day 6: interest before or after capitalization?
+
+- The Day 6 closing balance could include the capitalized interest (466.03) or not (465.00).
+- **Chosen: before.** Day 6's 0.19 is computed on 465.00. Otherwise the credit would earn interest on itself, and the amount to capitalize would depend on itself.
+- **Consequence:** the printed Day 6 closing ledger is 466.03, but Day 6's interest is on 465.00. Both appear in the Day 6 report.
+
+### 12. Capitalization entry
+
+One INTEREST credit per account, booked and value-dated Day 6, for the sum of the account's interest journal (accruals plus adjustments).
+For ACC-002 that is 0.008 BHD, because E10 made it positive. An account that earned nothing would get no entry (no zero-amount entries).
+
+### 13. Accrued interest is not ledger money until capitalized
+
+Accruals live in a separate append-only interest journal, not the ledger, so they don't change the closing balance or compound before Day 6.
+This follows "accruals capitalize as a single credit at end of Day 6": until then they are a liability the bank tracks, not money in the account.
+
+---
+
+## Ordering and timing
+
+### 14. E10: Day 5, listed after E9 (Day 6)
+
+> "Event stream, replayed in this order"
+
+- **Reading A, sort by day:** process E10 on Day 5, before Day 5 closes. ACC-002 closes Day 5 at 10.000 in the Day 5 report.
+- **Reading B, replay as listed:** by the time E10 is read, Day 6 has started. E10 is booked on Day 6, value-dated Day 5, and flagged `late`.
+- **Chosen: B.** The stream says to replay it in this order. Re-sorting by day would mean pretending we knew about E10 before Day 5 closed, which a real ledger can't do. Late events are the normal case for value-dated entries anyway, so this is the same path E7 takes, just with a different cause.
+- **Consequence:** the Day 5 report shows ACC-002 at 0.000. The Day 6 report shows `restated Day 5 closing 0.000 -> 10.000`, a +0.004 interest adjustment for Day 5, and E10 marked `(late: listed for Day 5)`. The final total (0.008 capitalized, 10.008) is the same under either reading, because the adjustment catches up the missed day.
+
+### 15. Processing order within a day
+
+Events within a day are processed in the listed order. It matters on Day 5: E7 comes before E8, so Auth-B is decided after E7 is booked.
+Day close (fees, interest) runs after the day's last event.
+
+### 16. "Closing ledger balance" printed per day: as known then, or as known now?
+
+The spec asks for a closing balance per day, but Day 2's closing balance has three values depending on when you ask (250.00, −395.00, 250.00).
+
+- **Chosen:** print both. Each day's section shows the balance as known at its own close, plus `restated` lines for any earlier day that changed. A final view shows every day as known after Day 6.
+- **Why:** the per-day view is what the bank actually reported at the time, and the final view is the corrected truth. Showing only one would hide either the restatement or the correction.
+
+### 17. Criterion 1's "evaluated at end of Day 5 and before any fee is assessed"
+
+Read as: all entries booked by end of Day 5 (so E7 is included), before Day 5's close books the fees.
+That gives 250.00 − 620.00 = −370.00. A test pins it (criterion 1).
+
+---
+
+## Authorizations and settlements
+
+### 18. Which balance an authorization is decided against
+
+- **Chosen:** the ledger balance as known at that moment, value-dated up to today, minus active holds. E7 was booked earlier on Day 5 with value Day 2, so it counts against Auth-B.
+- **Alternative:** the balance as reported at the last close (Day 4: 465.00), under which Auth-B would be approved. Rejected, because the bank knew about E7 when it decided Auth-B, and "available" should mean what is available now.
+
+### 19. An authorization's value_date
+
+E3 and E8 carry value dates, but a hold is not a ledger entry and moves no money, so it has no value date to apply.
+The value date is ignored for the decision; the hold is placed on the processing day.
+
+### 20. A declined authorization is not an error
+
+The spec asks for "authorization states and errors" separately.
+A decline is a normal business outcome of a valid request, so it is a state (`DECLINED`), not an error. Errors are reserved for events that could not be processed at all (Auth-Z). Auth-B appears under Authorizations, and Day 5's Errors section is empty.
+
+### 21. Partial settlement: Auth-A held 200.00, settled 185.00
+
+- **Alternatives:** release the unused 15.00, or keep it held for a possible second settlement (split shipments, some card schemes).
+- **Chosen:** a settlement closes the authorization and releases the whole hold. The rules model one settlement per authorization, and a hold kept open for a settlement that never comes would understate the customer's available balance indefinitely.
+- **Shows up:** `Auth-A SETTLED on Day 4: held AED 200.00, settled 185.00, released 15.00`; available on Day 4 is 465.00.
+
+### 22. A settlement larger than its hold
+
+Not in the stream. Refused with `SettlementExceedsHold` rather than posted.
+In production some merchant types settle above the authorized amount (tips, fuel), within a scheme-defined tolerance. That needs a tolerance rule the spec doesn't give, so the strict reading is used.
+
+### 23. Settlement for an unknown authorization (Auth-Z)
+
+Rejected with `UnknownAuthorization`, and nothing is posted.
+This is criterion 4, accepted. In production, a card network can present a settlement without a prior authorization (an offline or force-posted transaction), and the bank may be obliged to pay the network. The realistic handling is to post it to a suspense account for investigation, not to drop it. That needs a suspense account, which the spec doesn't include. See criterion 4 in REJECTED.md.
+
+### 24. A hold that is never settled
+
+The spec notes Auth-B is never settled inside the window. Since it is declined, it places no hold, so the question of holds outstanding at the end of the window doesn't arise.
+The model has no hold expiry. An approved, never-settled hold would remain active past Day 6, which a production system would release after a scheme-defined period (typically days to weeks).
+
+### 25. Settlement value date vs the hold's release
+
+The settlement posts with its own value date (Day 4), and the hold is released on the processing day the settlement arrives.
+Because value dates can't be in the future (item 33), the money and the release both count in the available balance from the same moment, so available never double-counts the amount.
+
+---
+
+## Reversals
+
+### 26. What a reversal reverses, and on which value day
+
+- E9 carries no amount. It is read as a **full** reversal: an equal and opposite REVERSAL entry pointing at E7. Partial reversals are not modelled.
+- **Value day:** the reversal uses its own event's value date (Day 2), which matches E7's. If a reversal carried a later value day than its target, the original would stand on the days in between. The engine allows that, because a reversal value-dated to "today" is a real practice. It just doesn't occur here.
+- **Refused:** reversing an entry that doesn't exist on the account, reversing a reversal, settlement, fee or interest entry by an event, and reversing the same entry twice.
+
+### 27. Does a reversal restore "everything"?
+
+Balances, fees and interest are restored, because they are computed from entries.
+Decisions are not. Auth-B was declined on Day 5 because of E7, and a reversal on Day 6 cannot un-send that decline. This is the subject of the failing test and of criterion 6 in REJECTED.md.
+
+---
+
+## Amounts and accounts
+
+### 28. Rounding mode
+
+Not specified. Half-up is used; there are no ties in this stream, so half-even would give identical results. See [NUMBERS.md](NUMBERS.md#rounding-half-up-ties-away-from-zero-in-integers).
+
+### 29. "Three equal instalments" of BHD 10.000
+
+Not divisible at 3 decimal places. Split as 3.334 + 3.333 + 3.333 so the total is exact. All three share E10's value day and booking day.
+Criterion 7 (3.334 each) is refused; see REJECTED.md.
+
+### 30. Input amounts with extra precision
+
+An amount like "10.0001" BHD is rejected as invalid input (`InvalidAmount`), not rounded. Rounding someone else's amount silently changes money the ledger didn't create.
+
+### 31. Credits and debits are not funds-checked
+
+A DEBIT is a booked event: the money has already moved. So E7 and E2 are booked even when they take the account negative. Only authorizations are approved or declined.
+This is why ACC-001 can go to −230.00.
+
+### 32. Opening balances
+
+Both accounts open at zero, so no opening entries are posted.
+
+### 33. Forward-dated entries
+
+An entry with a value day after its booking day is refused (`ValueDateInFuture`). Nothing in the stream needs it, and supporting it would mean showing balances for days that haven't happened yet.
+
+### 34. Days are business days
+
+Day 1 to Day 6 are treated as consecutive processing days. No calendar, weekends or holidays.
+Interest is per processing day as the rules state, with no day-count convention (actual/365 etc.).
