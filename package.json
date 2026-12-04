@@ -1,0 +1,27 @@
+{
+  "name": "ledger",
+  "version": "0.1.0",
+  "private": true,
+  "description": "In-memory account ledger core with value-dated entries, holds, overdraft fees and daily interest.",
+  "type": "module",
+  "scripts": {
+    "replay": "nub src/replay.ts",
+    "test": "vitest run",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint --type-aware --type-check",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "check": "pnpm run fmt:check && pnpm run lint && pnpm run typecheck && pnpm run test"
+  },
+  "dependencies": {
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.0",
+    "@types/node": "26.6.11",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs9",
+    "vitest": "5.1.2"
+  }
+}

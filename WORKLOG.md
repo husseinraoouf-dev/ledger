@@ -1,0 +1,31 @@
+# WORKLOG
+
+Times are local (UTC+01:00). Each entry is written when the work happens, not reconstructed afterwards.
+
+## 2026-12-03
+
+**~13:40–14:04 — Design discussion (no code).** Read the spec and replayed the event stream by hand before writing any code.
+
+- Identified the central issue: booking date vs. value date. E7 (booked Day 5, value Day 2), E9 (booked Day 6, value Day 2) and E10 (listed after E9 but booked Day 5) all arrive after the day they affect.
+- First pass over the acceptance criteria. Provisionally wrong: "E7 causes exactly one fee" (it causes fees on Days 2, 4 and 5); "after E9 everything returns to pre-E7 values" (append-only means fees stay unless explicitly reversed); "each BHD instalment is 3.334" (sums to 10.002); "interest remainder is discarded" (contradicts the exact-sum rule). Provisionally correct: Day 2 = −370.00 as of end of Day 5; Auth-A settlement accepted; Auth-Z settlement rejected. The Auth-B criterion is true but never applies, because Auth-B is declined.
+- Decisions:
+  - **All amounts are integer minor units** (fils / BHD thousandths), never floats.
+  - **E9 also reverses the overdraft fees E7 caused.** The reversals are new entries booked Day 6, value-dated to each original fee day. To be documented in AMBIGUITIES.md and cross-referenced from REJECTED.md.
+  - **Interest: lock each day's accrual, then book back-valued adjustments.** This is what core banking systems do. A late entry triggers a recomputation from its value date, and the difference is booked as a new rounded entry on the current day. Hand-computed ACC-001 total: 1.03 AED (only 0.84 without adjustments). ACC-002: 0.008 BHD.
+  - **Output:** the per-day "as known at end of day K" view is the primary one; each day lists the past days its back-valued entries restated; a final restatement table follows.
+  - **Rounding:** half-up. No value in this stream lands exactly on a half, so the choice doesn't change any total. To note in NUMBERS.md.
+
+**14:04–14:33 — First build attempt.** A zero-dependency TypeScript skeleton on plain Node and `node:test`, plus a money module. Later discarded (see 2026-12-04).
+
+## 2026-12-04
+
+**~09:24 — Restarted the repository from zero commits.** The first attempt's history was dropped so the project could start over on a different toolchain. The design decisions above carried over unchanged; only the tooling changed.
+
+**10:15 — New toolchain and skeleton.**
+
+- **Effect 4.2.0** as the standard library: typed errors for rejected/declined operations, `Schema` for the event stream, `Data` for value-equal entries. Arithmetic stays as plain functions.
+- **mise** pins the toolchain in `mise.toml`: Node 26.14.0, pnpm 12.26.0, nub 0.11.3, so a fresh clone gets exactly these versions.
+- **pnpm** for dependencies, **nub** to run TypeScript directly (`pnpm replay`).
+- **oxlint** with **tsrs** as the type-aware backend (`--type-aware --type-check`), **oxfmt** for formatting, and `tsrs --noEmit` for whole-program type checks.
+- **vitest + @effect/vitest** for tests: `it.effect` runs Effect programs directly.
+- Every dependency is pinned to an exact version.
