@@ -66,3 +66,13 @@ Linter setup: allowed Effect's `_tag` field and taught the vitest rules that `it
 - reversing the same entry twice.
 
 The reversal uses the value day given in the event. E9's is Day 2, the same as E7's, so the pair nets to zero from Day 2 onward. Whether a reversal may carry a different value day than its target is noted for AMBIGUITIES.md.
+
+**10:30 — Engine, part 4: overdraft fees at day close.**
+
+- **Rule as implemented:** at each close, walk every value day from Day 1 to today. A day needs a fee when its closing balance, _not counting its own fee_, is negative. Leaving out the day's own fee avoids a circular rule (the fee would otherwise justify itself). Earlier days' fees do count, so the walk goes in order.
+- A missing fee is charged as a new FEE entry booked today and value-dated to the negative day. A fee that is no longer warranted is refunded with a FEE_REVERSAL entry. At most one net fee per account per value day.
+- **The E9 decision falls out of this rule:** fees follow the restated balances, so when E9 undoes E7, the fees E7 caused are refunded. The rejected alternative (fees stick once charged) would leave the customer paying 75.00 for a debit the bank itself reversed. To be documented in AMBIGUITIES.md and REJECTED.md.
+- **Results match the hand calculation.** Day 5's close charges fees value-dated Day 2 (−370.00), Day 4 (5.00 − 185.00 = −180.00) and Day 5 (−205.00), and Day 5 closes at −230.00. Day 3 is 5.00, so no fee. Day 6's close, after E9, refunds all three; Day 6 closes at 465.00. The three FEE entries stay in the ledger next to their reversals.
+- **A BHD account going negative** isn't charged: the only fee in the spec is AED 25.00, and charging it to a BHD account would need an invented FX rate. The close reports `OverdraftFeeNotConfigured` instead. It doesn't happen in this stream.
+- **Updated the earlier reversal test.** Moving to Day 6 now closes Day 5, which charges a Day 2 fee, so the test leaves fees out of its Day 2 balance check.
+- **Test bug fixed:** feeding events through Day 4 already closes Days 1–3, so the test closes only Day 4 explicitly.

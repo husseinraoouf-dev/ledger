@@ -4,6 +4,13 @@
 // every day in between. An event for a day already closed (E10) is a late
 // arrival: it is booked on the current day and keeps its value date, so it
 // restates the past like any other back-valued entry.
+//
+// Day close, for each account:
+//   Fees. Walk every value day from Day 1 to today. A day is fee-worthy when
+//   its closing balance, not counting its own fee, is negative. Charge a
+//   missing fee, or reverse a fee that is no longer warranted, as a new entry
+//   booked today and value-dated to that day. Walking in order matters: a fee
+//   lowers the balance of every later day.
 
 import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
@@ -12,6 +19,7 @@ import {
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
+  OverdraftFeeNotConfigured,
   ReversalTargetInvalid,
   UnknownAccount,
   ValueDateInFuture,
@@ -22,6 +30,8 @@ import { type Currency, type InvalidAmount, type Minor, parse, split } from './m
 
 export interface EngineConfig {
   readonly accounts: ReadonlyArray<Account>;
+  /** Overdraft fee per currency. A currency without one can't be charged (see errors.ts). */
+  readonly overdraftFee: Readonly<Partial<Record<Currency, Minor>>>;
   readonly lastDay: Day;
 }
 
@@ -46,6 +56,8 @@ export interface AccountDayReport {
   readonly closing: Minor;
   readonly activeHolds: Minor;
   readonly available: Minor;
+  /** FEE and FEE_REVERSAL entries booked during this day's close. */
+  readonly fees: ReadonlyArray<Entry>;
 }
 
 export interface DayReport {
@@ -55,6 +67,8 @@ export interface DayReport {
   readonly authorizations: ReadonlyArray<Authorization>;
   readonly errors: ReadonlyArray<EngineError>;
 }
+
+const isFeeKind = (e: Entry): boolean => e.kind === 'FEE' || e.kind === 'FEE_REVERSAL';
 
 export class Engine {
   readonly ledger = new Ledger();
@@ -291,11 +305,7 @@ export class Engine {
     const report: DayReport = {
       day,
       events: this.#outcomes,
-      accounts: this.#config.accounts.map((account) => {
-        const closing = this.ledger.balance(account.id, { valueDay: day });
-        const activeHolds = this.authorizations.activeHolds(account.id);
-        return { account, closing, activeHolds, available: closing - activeHolds };
-      }),
+      accounts: this.#config.accounts.map((account) => this.#closeAccount(account, day)),
       authorizations: this.authorizations.all(),
       errors: this.#dayErrors,
     };
@@ -305,5 +315,63 @@ export class Engine {
     if (day >= this.#config.lastDay) this.#closed = true;
     else this.#day = day + 1;
     return report;
+  }
+
+  #closeAccount(account: Account, today: Day): AccountDayReport {
+    const fees = this.#assessFees(account, today);
+    const closing = this.ledger.balance(account.id, { valueDay: today });
+    const activeHolds = this.authorizations.activeHolds(account.id);
+    return { account, closing, activeHolds, available: closing - activeHolds, fees };
+  }
+
+  #assessFees(account: Account, today: Day): Entry[] {
+    const booked: Entry[] = [];
+    for (let d = FIRST_DAY; d <= today; d++) {
+      const ownFees = (e: Entry): boolean => isFeeKind(e) && e.valueDay === d;
+      const balance = this.ledger.balance(account.id, { valueDay: d, exclude: ownFees });
+      const feeEntries = this.ledger.forAccount(account.id).filter(ownFees);
+      const netFee = feeEntries.reduce((sum, e) => sum + e.amount, 0);
+      const warranted = balance < 0;
+
+      if (warranted && netFee === 0) {
+        const fee = this.#config.overdraftFee[account.currency];
+        if (fee === undefined) {
+          this.#dayErrors.push(
+            new OverdraftFeeNotConfigured({
+              account: account.id,
+              currency: account.currency,
+              valueDay: d,
+            }),
+          );
+          continue;
+        }
+        booked.push(
+          this.ledger.append({
+            id: `FEE:${account.id}:value-day-${d}:booked-day-${today}`,
+            account: account.id,
+            kind: 'FEE',
+            amount: -fee,
+            bookingDay: today,
+            valueDay: d,
+            source: 'day-close',
+          }),
+        );
+      } else if (!warranted && netFee !== 0) {
+        const lastFee = feeEntries.findLast((e) => e.kind === 'FEE');
+        booked.push(
+          this.ledger.append({
+            id: `FEE-REVERSAL:${account.id}:value-day-${d}:booked-day-${today}`,
+            account: account.id,
+            kind: 'FEE_REVERSAL',
+            amount: -netFee,
+            bookingDay: today,
+            valueDay: d,
+            source: 'day-close',
+            ...(lastFee === undefined ? {} : { reverses: lastFee.id }),
+          }),
+        );
+      }
+    }
+    return booked;
   }
 }

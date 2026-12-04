@@ -66,6 +66,17 @@ export class OutsideWindow extends Data.TaggedError('OutsideWindow')<{
   readonly day: number;
 }> {}
 
+/**
+ * An account went negative but no overdraft fee is defined in its currency.
+ * The only fee in the spec is AED 25.00; we don't invent an FX rate to charge
+ * it to a BHD account, so the day close reports this instead.
+ */
+export class OverdraftFeeNotConfigured extends Data.TaggedError('OverdraftFeeNotConfigured')<{
+  readonly account: AccountId;
+  readonly currency: Currency;
+  readonly valueDay: number;
+}> {}
+
 export type LedgerError =
   | UnknownAccount
   | CurrencyMismatch
@@ -76,4 +87,5 @@ export type LedgerError =
   | ReversalTargetInvalid
   | AlreadyReversed
   | ValueDateInFuture
-  | OutsideWindow;
+  | OutsideWindow
+  | OverdraftFeeNotConfigured;

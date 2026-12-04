@@ -2,12 +2,14 @@ import { describe, expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { Engine, type EngineConfig } from '../src/engine.ts';
 import type { Event } from '../src/events.ts';
+import type { Entry } from '../src/ledger.ts';
 
 const config: EngineConfig = {
   accounts: [
     { id: 'ACC-001', currency: 'AED' },
     { id: 'ACC-002', currency: 'BHD' },
   ],
+  overdraftFee: { AED: 2_500 },
   lastDay: 6,
 };
 
@@ -245,7 +247,10 @@ describe('Engine: reversals', () => {
         valueDay: 2,
       });
       expect(engine.ledger.find('E7')).toMatchObject({ amount: -62_000 });
-      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(25_000);
+      // Moving to Day 6 closed Day 5, which charged a fee value-dated Day 2.
+      // That fee is reversed at Day 6's close (see the fee tests); leave it out here.
+      const withoutFees = { valueDay: 2, exclude: (e: Entry) => e.kind === 'FEE' };
+      expect(engine.ledger.balance('ACC-001', withoutFees)).toBe(25_000);
     }),
   );
 
@@ -260,6 +265,107 @@ describe('Engine: reversals', () => {
       expect(missing._tag).toBe('ReversalTargetInvalid');
       const ofReversal = yield* Effect.flip(engine.submit(reverse('E9d', 1, 'E9', 1)));
       expect(ofReversal._tag).toBe('ReversalTargetInvalid');
+    }),
+  );
+});
+
+/** Events E1..E8 of the stream, for ACC-001. */
+const throughE8: ReadonlyArray<Event> = [
+  credit('E1', 1, '1200.00'),
+  debit('E2', 1, '950.00'),
+  authorize('E3', 2, 'Auth-A', '200.00'),
+  credit('E4', 3, '400.00'),
+  settle('E5', 4, 'Auth-A', '185.00'),
+  settle('E6', 4, 'Auth-Z', '180.00'),
+  debit('E7', 5, '620.00', 2),
+  authorize('E8', 5, 'Auth-B', '90.00'),
+];
+
+const feeSummary = (entries: ReadonlyArray<Entry>) =>
+  entries.map((e) => ({ kind: e.kind, amount: e.amount, valueDay: e.valueDay }));
+
+describe('Engine: overdraft fees', () => {
+  it.effect('no fee while every day closes at or above zero (Days 1-4)', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      // Feeding E1..E6 closes Days 1-3 on the way; close Day 4 explicitly.
+      for (const e of throughE8.slice(0, 6)) yield* Effect.result(engine.submit(e));
+      engine.closeDay();
+      expect(engine.reports.map((r) => r.day)).toEqual([1, 2, 3, 4]);
+      expect(engine.reports.flatMap((r) => r.accounts[0]?.fees ?? [])).toEqual([]);
+    }),
+  );
+
+  it.effect('E7 causes three fees at Day 5 close: value Days 2, 4 and 5, not one', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8) yield* Effect.result(engine.submit(e));
+      const day5 = engine.closeDay();
+      expect(day5.day).toBe(5);
+      expect(feeSummary(day5.accounts[0]?.fees ?? [])).toEqual([
+        { kind: 'FEE', amount: -2_500, valueDay: 2 }, // -370.00
+        // Day 3: -370 - 25 + 400 = 5.00, no fee
+        { kind: 'FEE', amount: -2_500, valueDay: 4 }, // 5 - 185 = -180.00
+        { kind: 'FEE', amount: -2_500, valueDay: 5 }, // -180 - 25 = -205.00
+      ]);
+      expect(day5.accounts[0]?.fees.every((f) => f.bookingDay === 5)).toBe(true);
+      expect(day5.accounts[0]?.closing).toBe(-23_000);
+    }),
+  );
+
+  it.effect('a fee is charged at most once per value day, however many closes follow', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(debit('X1', 1, '10.00'));
+      expect(feeSummary(engine.closeDay().accounts[0]?.fees ?? [])).toEqual([
+        { kind: 'FEE', amount: -2_500, valueDay: 1 },
+      ]);
+      // Day 2 is negative too, so it gets its own fee; Day 1 is not charged again.
+      expect(feeSummary(engine.closeDay().accounts[0]?.fees ?? [])).toEqual([
+        { kind: 'FEE', amount: -2_500, valueDay: 2 },
+      ]);
+    }),
+  );
+
+  it.effect('after E9, Day 6 close reverses the three fees that E7 caused', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8) yield* Effect.result(engine.submit(e));
+      yield* engine.submit(reverse('E9', 6, 'E7', 2));
+      const day6 = engine.closeDay();
+      expect(feeSummary(day6.accounts[0]?.fees ?? [])).toEqual([
+        { kind: 'FEE_REVERSAL', amount: 2_500, valueDay: 2 },
+        { kind: 'FEE_REVERSAL', amount: 2_500, valueDay: 4 },
+        { kind: 'FEE_REVERSAL', amount: 2_500, valueDay: 5 },
+      ]);
+      expect(day6.accounts[0]?.fees.map((f) => f.reverses)).toEqual([
+        'FEE:ACC-001:value-day-2:booked-day-5',
+        'FEE:ACC-001:value-day-4:booked-day-5',
+        'FEE:ACC-001:value-day-5:booked-day-5',
+      ]);
+      expect(day6.accounts[0]?.closing).toBe(46_500);
+      // Append-only: the three fees are still in the ledger next to their reversals.
+      expect(engine.ledger.entries.filter((e) => e.kind === 'FEE')).toHaveLength(3);
+    }),
+  );
+
+  it.effect('a negative BHD account is reported, not charged an invented fee', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit({
+        _tag: 'Debit',
+        id: 'X1',
+        day: 1,
+        account: 'ACC-002',
+        currency: 'BHD',
+        amount: '1.000',
+        valueDay: 1,
+      });
+      const day1 = engine.closeDay();
+      expect(day1.accounts[1]?.fees).toEqual([]);
+      expect(day1.errors).toMatchObject([
+        { _tag: 'OverdraftFeeNotConfigured', account: 'ACC-002', currency: 'BHD', valueDay: 1 },
+      ]);
     }),
   );
 });
