@@ -49,8 +49,9 @@ describe('Engine: event intake', () => {
         credit('E4', 3, '400.00'),
       ]);
       expect(reports.map((r) => r.day)).toEqual([1, 2, 3, 4, 5, 6]);
+      // Day 6 adds the capitalized interest: 0.10 + 0.10 + 0.26 x 4 = 1.24.
       expect(reports.map((r) => r.accounts[0]?.closing)).toEqual([
-        25_000, 25_000, 65_000, 65_000, 65_000, 65_000,
+        25_000, 25_000, 65_000, 65_000, 65_000, 65_124,
       ]);
     }),
   );
@@ -344,7 +345,8 @@ describe('Engine: overdraft fees', () => {
         'FEE:ACC-001:value-day-4:booked-day-5',
         'FEE:ACC-001:value-day-5:booked-day-5',
       ]);
-      expect(day6.accounts[0]?.closing).toBe(46_500);
+      // 465.00 plus the 1.03 interest capitalized at the same close.
+      expect(day6.accounts[0]?.closing).toBe(46_603);
       // Append-only: the three fees are still in the ledger next to their reversals.
       expect(engine.ledger.entries.filter((e) => e.kind === 'FEE')).toHaveLength(3);
     }),
@@ -434,6 +436,50 @@ describe('Engine: interest accruals', () => {
         .filter((r) => r.account === 'ACC-001' && r.kind === 'ACCRUAL')
         .reduce((sum, r) => sum + r.amount, 0);
       expect(accrualsOnly).toBe(84); // 0.10 + 0.10 + 0.26 + 0.19 + 0 + 0.19
+    }),
+  );
+});
+
+describe('Engine: capitalization', () => {
+  it.effect('Day 6 capitalizes 1.03 AED as one credit; ACC-001 closes at 466.03', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.run([...throughE8, reverse('E9', 6, 'E7', 2)]);
+      const day6 = engine.reports.at(-1)?.accounts[0];
+      expect(day6?.capitalized).toMatchObject({
+        kind: 'INTEREST',
+        amount: 103,
+        bookingDay: 6,
+        valueDay: 6,
+      });
+      expect(day6?.closing).toBe(46_603);
+      expect(engine.ledger.entries.filter((e) => e.kind === 'INTEREST')).toHaveLength(1);
+    }),
+  );
+
+  it.effect('the late E10 instalments earn 0.008 BHD: ACC-002 closes at 10.008', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.run([
+        reverse('E9', 6, 'E7', 2), // rejected (no E7 here): only moves the clock to Day 6
+        {
+          _tag: 'Credit',
+          id: 'E10',
+          day: 5,
+          account: 'ACC-002',
+          currency: 'BHD',
+          amount: '10.000',
+          valueDay: 5,
+          instalments: 3,
+        },
+      ]);
+      const day6 = engine.reports.at(-1)?.accounts[1];
+      expect(interestSummary(day6?.interest ?? [])).toEqual([
+        ['ADJUSTMENT', 5, 4], // Day 5 restated from 0 to 10.000 -> 0.004
+        ['ACCRUAL', 6, 4],
+      ]);
+      expect(day6?.capitalized?.amount).toBe(8);
+      expect(day6?.closing).toBe(10_008);
     }),
   );
 });

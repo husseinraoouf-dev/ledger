@@ -16,6 +16,9 @@
 //   balance and record the difference as an adjustment. Then record today's
 //   accrual. Accruals live in their own append-only journal; they are not
 //   money in the account until capitalized.
+//
+//   Capitalization, on the last day only: credit the sum of every accrual
+//   and adjustment as one INTEREST entry.
 
 import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
@@ -83,6 +86,8 @@ export interface AccountDayReport {
   readonly fees: ReadonlyArray<Entry>;
   /** Interest accruals and adjustments recorded during this day's close. */
   readonly interest: ReadonlyArray<InterestRecord>;
+  /** The INTEREST entry, on the day interest is capitalized. */
+  readonly capitalized?: Entry;
 }
 
 export interface DayReport {
@@ -350,9 +355,20 @@ export class Engine {
   #closeAccount(account: Account, today: Day): AccountDayReport {
     const fees = this.#assessFees(account, today);
     const interest = this.#accrueInterest(account, today);
+    // Interest for the last day is accrued on the balance before capitalization.
+    const capitalized =
+      today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
     const closing = this.ledger.balance(account.id, { valueDay: today });
     const activeHolds = this.authorizations.activeHolds(account.id);
-    return { account, closing, activeHolds, available: closing - activeHolds, fees, interest };
+    return {
+      account,
+      closing,
+      activeHolds,
+      available: closing - activeHolds,
+      fees,
+      interest,
+      ...(capitalized === undefined ? {} : { capitalized }),
+    };
   }
 
   #assessFees(account: Account, today: Day): Entry[] {
@@ -449,5 +465,29 @@ export class Engine {
       amount: this.dailyInterest(account.id, today),
     });
     return recorded;
+  }
+
+  #capitalize(account: Account, today: Day): Entry | undefined {
+    const total = this.#interest
+      .filter((r) => r.account === account.id)
+      .reduce((sum, r) => sum + r.amount, 0);
+    // The spec's rule: the capitalized total is exactly the sum of the rounded
+    // daily accruals. Adjustments make this hold by construction, so there is
+    // never a remainder to discard. If it ever fails, that is a bug: stop.
+    let expected = 0;
+    for (let d = FIRST_DAY; d <= today; d++) expected += this.dailyInterest(account.id, d);
+    if (total !== expected) {
+      throw new Error(`interest journal ${total} != daily accruals ${expected} for ${account.id}`);
+    }
+    if (total === 0) return undefined;
+    return this.ledger.append({
+      id: `INTEREST:${account.id}:day-${today}`,
+      account: account.id,
+      kind: 'INTEREST',
+      amount: total,
+      bookingDay: today,
+      valueDay: today,
+      source: 'day-close',
+    });
   }
 }

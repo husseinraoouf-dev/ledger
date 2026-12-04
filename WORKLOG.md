@@ -88,3 +88,12 @@ The reversal uses the value day given in the event. E9's is Day 2, the same as E
   - Day 6's close, after E9: adjustments +0.10, +0.26, +0.19, +0.19 (+0.74; Day 5 is restated to 465.00), and Day 6 accrues 0.19.
   - **Total 1.03 AED.**
 - A test pins the trap: adding up only the per-day accruals, without adjustments, gives 0.84.
+
+**10:31 — Engine, part 6: capitalization on Day 6.**
+
+- At the last close, after the Day 6 accrual, the sum of the account's interest journal (accruals plus adjustments) is credited as **one INTEREST entry** value-dated Day 6. Day 6's own interest is accrued on the balance _before_ capitalization; otherwise the credit would earn interest on itself.
+- **The exact-sum rule is enforced, not hoped for.** Before posting, the engine checks that the journal total equals the sum of each day's rounded accrual on the final balances, and stops with an error if it doesn't. Because the adjustments keep every day current, there is never a remainder. That is why the criterion "discard the remainder" is wrong: it could only apply if the engine were broken.
+- **Results match the hand calculation:**
+  - ACC-001 capitalizes **1.03 AED** and closes Day 6 at **466.03**.
+  - ACC-002: the late E10 restates Day 5 from 0 to 10.000. That gives a +0.004 adjustment and a 0.004 accrual on Day 6, so **0.008 BHD** is capitalized and it closes at **10.008**.
+- Two earlier tests now include the capitalized interest in their Day 6 closing balance (651.24 for the credits-only test, 466.03 for the fee test). I dropped one weak test I had drafted; the invariant check in the code covers it.
