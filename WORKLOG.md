@@ -152,3 +152,9 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - Leads with the one point a reader most needs: each day section is the ledger _as known at the end of that day_. Back-valued entries show up as `restated` lines on the day they arrive, and the final view shows the corrected history.
 - Explains why `pnpm test` is green while `pnpm test:failing` is red.
 - Uses a real excerpt of Day 5's output, so the example can't drift from what the code prints. Rechecked it against a fresh `pnpm replay`.
+
+**14:55 — NUMBERS.md.** Every constant, split into those the rules fix and those chosen here, plus a derivation table for every number the replay prints.
+
+- For the fixed ones (fee, rate, precision, window, thresholds), "why not half" became "how is it represented, and what would change". Worked through it: a fee of 12.50 charges the same three days. The count only changes above 30.00, Day 3's balance before Day 2's fee. Half the rate gives 0.50 instead of 1.03.
+- For the chosen ones: half-up rounding (and a check that this stream has no ties, so half-even would give identical numbers), leftover unit to the first instalment, and rounding interest per day. Per-day rounding gives 1.03; rounding the raw 1.018 once at the end would give 1.02.
+- Caught an overclaim in my own draft: I had written that tests cover all three zero boundaries. Only the approval one has a test; the text now says so.
