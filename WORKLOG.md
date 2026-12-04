@@ -165,3 +165,9 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - Writing it surfaced a point I hadn't made explicit: reassessing back-dated days (item 3) is a separate choice from how the fee is value-dated (item 1). Testing only the current day would have given "one fee", but on Day 5, not Day 2.
 - Removed a claim from my draft of item 25 (that a settlement's value date could make available double-count). Forward value dates are refused, so it can't happen.
 - Fixed the anchor in NUMBERS.md that links to item 8.
+
+**15:25 — REJECTED.md.** Two parts.
+
+- **Criteria:** all eight in one table, then the reasoning for the four refused (2, 6, 7, 8) and notes on 4 (accepted; production would post to suspense) and 5 (accepted, but its premise never happens). Criterion 2 shows a per-day table of where the three fees come from. Criterion 6 separates what returns (balances, net fees, interest) from what doesn't (the record, the fees under the other policy, and Auth-B).
+- **Approaches dropped mid-build:** the first toolchain and the restart; "fees stand after a reversal"; accruals without adjustments (0.84); the failing test as first planned (it would have passed once fee refunds went in, which led to Auth-B); the one-step engine rebuilt in seven stages; the `detail` strings; a test that proved nothing; and my −205.00 hand-calculation slip.
+- Kept "re-sorting the stream" and "fee value-dated to the processing day" in a separate section. They were weighed at design time but never built, so listing them as mid-build changes would overstate it.
