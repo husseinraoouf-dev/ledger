@@ -29,3 +29,5 @@ Times are local (UTC+01:00). Each entry is written when the work happens, not re
 - **oxlint** with **tsrs** as the type-aware backend (`--type-aware --type-check`), **oxfmt** for formatting, and `tsrs --noEmit` for whole-program type checks.
 - **vitest + @effect/vitest** for tests: `it.effect` runs Effect programs directly.
 - Every dependency is pinned to an exact version.
+
+**10:16 — Money module.** `src/money.ts`: amounts as integer minor units, `divRoundHalfUp` rounds exactly in integers (no floats), and `split` hands leftover minor units to the first parts (10.000 BHD → 3.334 / 3.333 / 3.333). Failures come in two kinds. An amount string that can't be represented exactly is bad data, so `parse` returns a `Result` with a typed `InvalidAmount` instead of rounding it. A zero divisor or non-integer arithmetic is a bug in our own code, so it throws. The tests pin the interest values from the hand calculation: 0.10, 0.26, 0.19 (from 0.186), 0.00 (from 0.002), 0.004 BHD. Lint caught a conditional `expect` in the first version of the test; fixed with `Result.flip`.
