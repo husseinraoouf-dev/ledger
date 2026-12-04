@@ -48,6 +48,8 @@ export function describeError(error: EngineError): string {
       return `cannot reverse ${error.target}: ${error.reason}`;
     case 'AlreadyReversed':
       return `${error.target} was already reversed by ${error.by}`;
+    case 'BackValueNotApproved':
+      return `${error.eventId} is value-dated Day ${error.valueDay}, ${error.bookingDay - error.valueDay} days back, without the required second approval; nothing posted`;
     case 'ValueDateInFuture':
       return `${error.eventId} is value-dated Day ${error.valueDay}, after its booking day ${error.bookingDay}`;
     case 'OutsideWindow':
@@ -107,6 +109,45 @@ function describeAccount(a: AccountDayReport): string[] {
   return lines;
 }
 
+function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>): string[] {
+  if (report.backValued.length === 0) return ['  none'];
+  const currencyOf = (id: string): Currency => accounts.find((a) => a.id === id)?.currency ?? 'AED';
+  const lines: string[] = [];
+  for (const x of report.backValued) {
+    const c = currencyOf(x.account);
+    const back = x.bookingDay - x.requestedValueDay;
+    const moved = x.valueDay === x.requestedValueDay ? '' : `, booked value Day ${x.valueDay}`;
+    const approval =
+      x.approval !== undefined
+        ? `approved by ${x.approval.approvedBy} (${x.approval.reason})`
+        : x.needsApproval
+          ? 'NO SECOND APPROVAL (flagged)'
+          : 'within the approval threshold';
+    lines.push(
+      `  ${x.event.id.padEnd(4)} ${x.account}  ${format(x.amount, c)}  value Day ${x.requestedValueDay}${moved}, ${back} day${back === 1 ? '' : 's'} back  ${approval}`,
+    );
+    for (const d of x.decisions) {
+      lines.push(
+        `       ${d.authId} was ${d.approved ? 'APPROVED' : 'DECLINED'} on Day ${d.decidedDay} (available after ${format(d.availableAfter, c)}); with ${x.event.id} known it would have been ${d.approved ? 'DECLINED' : 'APPROVED'} (${format(d.availableWith, c)})`,
+      );
+    }
+  }
+  // What the day's close changed in the past, per account touched: the customer impact.
+  for (const id of new Set(report.backValued.map((x) => x.account))) {
+    const a = report.accounts.find((r) => r.account.id === id);
+    if (a === undefined) continue;
+    const c = a.account.currency;
+    const fees = a.fees.filter((f) => f.valueDay < report.day).reduce((s, f) => s + f.amount, 0);
+    const adjusted = a.interest
+      .filter((r) => r.kind === 'ADJUSTMENT')
+      .reduce((s, r) => s + r.amount, 0);
+    lines.push(
+      `  impact on ${id}: ${a.restated.length} past day(s) restated, past-day fees ${fees > 0 ? '+' : ''}${format(fees, c)}, interest adjustments ${adjusted > 0 ? '+' : ''}${format(adjusted, c)}`,
+    );
+  }
+  return lines;
+}
+
 export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): string {
   const currencyOf = (id: string): Currency => accounts.find((a) => a.id === id)?.currency ?? 'AED';
   const lines = [`=== Day ${report.day} ===`, 'Events'];
@@ -128,6 +169,8 @@ export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): 
       ? ['  none']
       : report.errors.map((e) => `  ${describeError(e)}`)),
   );
+  lines.push('Back-valued entries (control report)');
+  lines.push(...describeBackValued(report, accounts));
   return lines.join('\n');
 }
 

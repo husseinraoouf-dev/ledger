@@ -638,3 +638,66 @@ describe('Engine: back-value horizon', () => {
     }),
   );
 });
+
+describe('Engine: back-valuation control', () => {
+  const enforcing: EngineConfig = {
+    ...config,
+    backValueControl: { approvalBeyondDays: 1, mode: 'enforce' },
+  };
+
+  it.effect('enforce: a back-valued entry beyond the threshold without approval is rejected', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(enforcing);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      const error = yield* Effect.flip(engine.submit(debit('D1', 4, '40.00', 2)));
+      expect(error).toMatchObject({ _tag: 'BackValueNotApproved', valueDay: 2, bookingDay: 4 });
+      expect(engine.ledger.find('D1')).toBeUndefined();
+    }),
+  );
+
+  it.effect('enforce: within the threshold, or with a second approval, it is booked', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(enforcing);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      yield* engine.submit(debit('D1', 4, '10.00', 3)); // 1 day back: within the threshold
+      yield* engine.submit({
+        ...debit('D2', 4, '20.00', 2),
+        approval: { approvedBy: 'ops-checker-7', reason: 'BANK_ERROR' },
+      });
+      expect(engine.ledger.find('D1')?.valueDay).toBe(3);
+      expect(engine.ledger.find('D2')?.valueDay).toBe(2);
+      const report = engine.closeDay();
+      expect(
+        report.backValued.map((x) => [x.event.id, x.needsApproval, x.approval?.reason]),
+      ).toEqual([
+        ['D1', false, undefined],
+        ['D2', true, 'BANK_ERROR'],
+      ]);
+    }),
+  );
+
+  it.effect('report: a decision the back-valued entry would flip is listed, others are not', () =>
+    Effect.gen(function* () {
+      const engine = new Engine({
+        ...config,
+        backValueControl: { approvalBeyondDays: 0, mode: 'report' },
+      });
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      yield* engine.submit(authorize('A1', 2, 'Auth-1', '80.00')); // approved, 20.00 left
+      yield* engine.submit(authorize('A2', 2, 'Auth-2', '10.00')); // approved, 10.00 left
+      // Day 3: a 15.00 debit back-valued to Day 2. Auth-2 (10.00 left) would flip; Auth-1 (20.00 left
+      // when decided) would not.
+      yield* engine.submit(debit('D1', 3, '15.00', 2));
+      const report = engine.closeDay();
+      expect(report.backValued[0]?.decisions).toEqual([
+        {
+          authId: 'Auth-2',
+          decidedDay: 2,
+          approved: true,
+          availableAfter: 1_000,
+          availableWith: -500,
+        },
+      ]);
+    }),
+  );
+});

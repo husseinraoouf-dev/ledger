@@ -54,4 +54,31 @@ describe('Full stream replay', () => {
       ]);
     }),
   );
+
+  it.effect(
+    'the back-valuation report flags E7, E9 and E10 and the decisions they would flip',
+    () =>
+      Effect.gen(function* () {
+        const reports = yield* replay();
+        const flagged = reports.map((r) =>
+          r.backValued.map((x) => ({
+            id: x.event.id,
+            back: x.bookingDay - x.requestedValueDay,
+            approved: x.approval !== undefined,
+            flips: x.decisions.map((d) => d.authId),
+          })),
+        );
+        expect(flagged).toEqual([
+          [],
+          [],
+          [],
+          [],
+          [{ id: 'E7', back: 3, approved: false, flips: ['Auth-A'] }], // 50.00 - 620.00 < 0
+          [
+            { id: 'E9', back: 4, approved: false, flips: ['Auth-B'] }, // -245.00 + 620.00 >= 0
+            { id: 'E10', back: 1, approved: false, flips: [] },
+          ],
+        ]);
+      }),
+  );
 });

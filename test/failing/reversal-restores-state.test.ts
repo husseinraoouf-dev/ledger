@@ -51,10 +51,10 @@ describe('Criterion 6, taken literally', () => {
       // - So "reversal restores everything" is false in any system that makes
       //   real-time decisions. The honest model separates restatable money
       //   from irreversible decisions.
-      // - In production this would surface as a customer-impact report:
-      //   decisions taken while a back-valued error was live, for operations
-      //   to review (re-present the authorization, refund, or contact the
-      //   customer). The architecture document covers this.
+      // - So it has to be surfaced, not undone. The back-valuation control
+      //   report does this: on Day 6 it lists E9 with "Auth-B was DECLINED on
+      //   Day 5; with E9 known it would have been APPROVED", for operations to
+      //   follow up (contact the customer, let the merchant re-present).
       expect(real.authorizations.get('Auth-B')?.status).toBe(
         counterfactual.authorizations.get('Auth-B')?.status,
       );

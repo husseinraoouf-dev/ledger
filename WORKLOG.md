@@ -315,3 +315,21 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   - 83 tests.
 - **Benchmark:** added the window cases with a 3-day horizon. At 90 days: 1,496 → 1,124 ms. A modest gain, because the checkpoints already made each re-checked day cheap. What the horizon really buys is a cost per close that stays fixed however long the history grows, and a hard edge on what can be restated.
 - AMBIGUITIES item 37: reject, book today, or book on the first open day (chosen).
+
+**19:50 — Back-valuation control: maker-checker plus an exception report.**
+
+- **Maker-checker:**
+  - Events may carry `approval: { approvedBy, reason }`. The reason is one of BANK_ERROR, CUSTOMER_DISPUTE, LATE_PRESENTMENT, OPERATIONAL_CORRECTION.
+  - New config `backValueControl: { approvalBeyondDays, mode }`. In 'enforce' mode, an entry value-dated more than the threshold back, without approval, fails with `BackValueNotApproved` and posts nothing. 'report' books it and flags it.
+- **Exception report:** each day ends with "Back-valued entries (control report)". It lists every back-valued entry booked that day, with how far back it reaches and whether it was approved. Under each entry come the authorizations it would have flipped: decided before it was known (tracked by ledger position, recorded on each decision), on a day it now counts for, first order. Then, per account, what the close changed in the past.
+- **Spec's config:** threshold 0, mode 'report'. The stream has no approvals, and 'enforce' would reject E7, E9 and E10.
+- **Replay:** every number is unchanged. The only change is the new section:
+  - Day 5: E7 is flagged, and flips Auth-A (50.00 − 620.00 = −570.00).
+  - Day 6: E9 is flagged and flips Auth-B (−245.00 + 620.00 = 375.00); E10 is flagged; and the impact lines show +75.00 in refunded fees and +0.74 of interest adjustments.
+- **This is the failing test's finding turned into a control.** The failing test's comment now points to it.
+- **Tests:**
+  - enforce rejects without approval;
+  - enforce books within the threshold, or with an approval;
+  - report lists only the decision that would flip (Auth-2 at 10.00 left, not Auth-1 at 20.00);
+  - the stream test pins the whole report.
+  - 87 tests.

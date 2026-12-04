@@ -5,12 +5,27 @@
 import type { AccountId, Day } from './ledger.ts';
 import type { Currency } from './money.ts';
 
+/** Why a back-valued entry was allowed. Carried with the second approver's id. */
+export type ApprovalReason =
+  | 'BANK_ERROR'
+  | 'CUSTOMER_DISPUTE'
+  | 'LATE_PRESENTMENT'
+  | 'OPERATIONAL_CORRECTION';
+
+/** The checker's sign-off on a back-valued entry (maker-checker). */
+export interface Approval {
+  readonly approvedBy: string;
+  readonly reason: ApprovalReason;
+}
+
 interface EventBase {
   readonly id: string;
   /** Processing day the event belongs to. */
   readonly day: Day;
   readonly account: AccountId;
   readonly valueDay: Day;
+  /** Second approval, required by the back-valuation control for back-valued entries. */
+  readonly approval?: Approval;
 }
 
 interface Monetary {

@@ -27,6 +27,7 @@ import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
 import {
   AlreadyReversed,
+  BackValueNotApproved,
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
@@ -35,7 +36,7 @@ import {
   UnknownAccount,
   ValueDateInFuture,
 } from './errors.ts';
-import type { Event } from './events.ts';
+import type { Approval, Event } from './events.ts';
 import { type Account, type AccountId, type Day, type Entry, FIRST_DAY, Ledger } from './ledger.ts';
 import {
   type Currency,
@@ -60,6 +61,43 @@ export interface EngineConfig {
    * change, so each close only re-checks the open days. Unset: nothing locks.
    */
   readonly backValueHorizon?: number;
+  /**
+   * The back-valuation control. Entries value-dated more than `approvalBeyondDays`
+   * before their booking day need a second approval (`event.approval`).
+   * 'enforce' rejects them without one; 'report' books them and flags them.
+   * Either way each back-valued entry goes on the day's exception report, with
+   * the authorization decisions it would have changed. Unset: no control.
+   */
+  readonly backValueControl?: {
+    readonly approvalBeyondDays: number;
+    readonly mode: 'enforce' | 'report';
+  };
+}
+
+/** An authorization decided before a back-valued entry was known, that the entry would flip. */
+export interface DecisionImpact {
+  readonly authId: string;
+  readonly decidedDay: Day;
+  readonly approved: boolean;
+  /** Available after the hold, as decided. */
+  readonly availableAfter: Minor;
+  /** The same, had the back-valued entry been known (first order: its own amount only). */
+  readonly availableWith: Minor;
+}
+
+/** One line of the back-valuation exception report. */
+export interface BackValueException {
+  readonly event: Event;
+  readonly account: AccountId;
+  readonly requestedValueDay: Day;
+  readonly valueDay: Day;
+  readonly bookingDay: Day;
+  /** Net amount of the event's entries. */
+  readonly amount: Minor;
+  /** Undefined: booked without a second approval (only possible in 'report' mode). */
+  readonly approval?: Approval;
+  readonly needsApproval: boolean;
+  readonly decisions: ReadonlyArray<DecisionImpact>;
 }
 
 export type EngineError = LedgerError | InvalidAmount;
@@ -114,6 +152,8 @@ export interface DayReport {
   readonly accounts: ReadonlyArray<AccountDayReport>;
   readonly authorizations: ReadonlyArray<Authorization>;
   readonly errors: ReadonlyArray<EngineError>;
+  /** Back-valuation exception report: every back-valued entry booked this day. */
+  readonly backValued: ReadonlyArray<BackValueException>;
 }
 
 export class Engine {
@@ -131,6 +171,7 @@ export class Engine {
   #closed = false;
   #outcomes: EventOutcome[] = [];
   #dayErrors: EngineError[] = [];
+  #backValued: BackValueException[] = [];
 
   constructor(config: EngineConfig) {
     this.#config = config;
@@ -170,6 +211,7 @@ export class Engine {
       if (Result.isFailure(applied)) return yield* this.#reject(event, applied.failure, late);
       const outcome: EventOutcome = { ...applied.success, late };
       this.#outcomes.push(outcome);
+      this.#recordBackValue(outcome);
       return outcome;
     });
   }
@@ -235,6 +277,17 @@ export class Engine {
         new ValueDateInFuture({ eventId: event.id, valueDay: event.valueDay, bookingDay }),
       );
     }
+    const control = this.#config.backValueControl;
+    if (
+      control?.mode === 'enforce' &&
+      event._tag !== 'Authorization' &&
+      bookingDay - event.valueDay > control.approvalBeyondDays &&
+      event.approval === undefined
+    ) {
+      return Effect.fail(
+        new BackValueNotApproved({ eventId: event.id, valueDay: event.valueDay, bookingDay }),
+      );
+    }
     switch (event._tag) {
       case 'Credit':
         return this.#post(event, 'CREDIT', event.instalments ?? 1);
@@ -290,6 +343,7 @@ export class Engine {
         day: this.#day,
         approved,
         availableAfter: after,
+        atLedgerSeq: this.ledger.entries.length,
       });
       return { event, status: approved ? 'APPROVED' : 'DECLINED', entries: [] } satisfies Applied;
     });
@@ -365,6 +419,46 @@ export class Engine {
     });
   }
 
+  /**
+   * Put a back-valued entry on today's exception report, with every authorization
+   * decided before it was known, on a day it now counts for, that it would flip.
+   */
+  #recordBackValue(outcome: EventOutcome): void {
+    const control = this.#config.backValueControl;
+    const first = outcome.entries[0];
+    if (control === undefined || first === undefined) return;
+    const { event } = outcome;
+    if (event.valueDay >= first.bookingDay) return;
+    const amount = outcome.entries.reduce((sum, e) => sum + e.amount, 0);
+    const decisions = this.authorizations
+      .all()
+      .filter(
+        (a) =>
+          a.account === first.account &&
+          a.decidedAtSeq <= first.seq &&
+          a.decidedDay >= first.valueDay,
+      )
+      .map((a) => ({
+        authId: a.authId,
+        decidedDay: a.decidedDay,
+        approved: a.status !== 'DECLINED',
+        availableAfter: a.availableAfter,
+        availableWith: a.availableAfter + amount,
+      }))
+      .filter((d) => d.approved !== d.availableWith >= 0);
+    this.#backValued.push({
+      event,
+      account: first.account,
+      requestedValueDay: event.valueDay,
+      valueDay: first.valueDay,
+      bookingDay: first.bookingDay,
+      amount,
+      ...(event.approval === undefined ? {} : { approval: event.approval }),
+      needsApproval: first.bookingDay - event.valueDay > control.approvalBeyondDays,
+      decisions,
+    });
+  }
+
   /** Close the current processing day and move to the next. */
   closeDay(): DayReport {
     if (this.#closed) throw new Error('window already closed');
@@ -375,10 +469,12 @@ export class Engine {
       accounts: this.#config.accounts.map((account) => this.#closeAccount(account, day)),
       authorizations: this.authorizations.all(),
       errors: this.#dayErrors,
+      backValued: this.#backValued,
     };
     this.#reports.push(report);
     this.#outcomes = [];
     this.#dayErrors = [];
+    this.#backValued = [];
     if (day >= this.#config.lastDay) this.#closed = true;
     else this.#day = day + 1;
     return report;

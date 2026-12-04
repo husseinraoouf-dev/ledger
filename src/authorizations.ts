@@ -34,6 +34,8 @@ export type AuthRecord =
       readonly approved: boolean;
       /** Available balance the decision was based on, after the hold would apply. */
       readonly availableAfter: Minor;
+      /** Ledger length when decided: entries with seq >= this were not known to the decision. */
+      readonly atLedgerSeq: number;
     }
   | {
       readonly type: 'SETTLED';
@@ -52,6 +54,8 @@ export interface Authorization {
   readonly status: AuthStatus;
   readonly decidedDay: Day;
   readonly availableAfter: Minor;
+  /** Ledger length when decided: entries with seq >= this were not known to the decision. */
+  readonly decidedAtSeq: number;
   readonly settledAmount?: Minor;
   readonly settledDay?: Day;
   readonly released?: Minor;
@@ -102,6 +106,7 @@ export class AuthorizationBook {
         status: r.approved ? 'APPROVED' : 'DECLINED',
         decidedDay: r.day,
         availableAfter: r.availableAfter,
+        decidedAtSeq: r.atLedgerSeq,
       };
       if (r.approved) this.#holds.set(r.account, this.activeHolds(r.account) + r.amount);
     } else {

@@ -53,6 +53,13 @@ export class AlreadyReversed extends Data.TaggedError('AlreadyReversed')<{
   readonly by: string;
 }> {}
 
+/** A back-valued entry without the second approval the back-valuation control requires. */
+export class BackValueNotApproved extends Data.TaggedError('BackValueNotApproved')<{
+  readonly eventId: string;
+  readonly valueDay: number;
+  readonly bookingDay: number;
+}> {}
+
 /** An event value-dated after the day it is booked. Forward-dated entries are out of scope. */
 export class ValueDateInFuture extends Data.TaggedError('ValueDateInFuture')<{
   readonly eventId: string;
@@ -87,5 +94,6 @@ export type LedgerError =
   | ReversalTargetInvalid
   | AlreadyReversed
   | ValueDateInFuture
+  | BackValueNotApproved
   | OutsideWindow
   | OverdraftFeeNotConfigured;

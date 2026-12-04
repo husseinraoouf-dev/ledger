@@ -17,6 +17,10 @@ export const config: EngineConfig = {
   // The stream itself value-dates E9 four days back (Day 6 -> Day 2), so 4 is the
   // smallest horizon that leaves every event where the stream puts it. See NUMBERS.md.
   backValueHorizon: 4,
+  // Every back-valued entry needs a second approval. The stream carries none, so
+  // the control runs in 'report' mode: E7, E9 and E10 are booked and flagged.
+  // 'enforce' would reject all three. See NUMBERS.md and AMBIGUITIES.md.
+  backValueControl: { approvalBeyondDays: 0, mode: 'report' },
 };
 
 export const events: ReadonlyArray<Event> = [
