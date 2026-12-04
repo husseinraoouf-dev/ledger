@@ -384,3 +384,12 @@ Doc changes:
 - **AMBIGUITIES 38:** the mode names updated.
 - **README:** control report row updated.
 - **REJECTED:** "a back-value horizon that moved value dates", with the 0.78 vs 1.03 cost and the sources that led to dropping it.
+
+**21:15 — The pre-optimization 100× run, stopped unfinished.** The baseline code (snapshot taken before the indexes commit) ran the 1,000-account, 6-day case (60,000 events) in the background. I stopped it after **53 minutes (3,186 s) without finishing**. So the baseline at 100× is "more than 53 minutes". After the indexes, checkpoints and touched-range close, the same case runs in under 1 second (895–1,045 ms). That fills the "(baseline still running)" cell in the 18:40 table.
+
+| 1,000 accounts, 6 days (60,000 events) | Time                           |
+| -------------------------------------- | ------------------------------ |
+| Before optimization                    | > 53 min (stopped, unfinished) |
+| After                                  | 0.9–1.0 s                      |
+
+Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopped run is consistent with quadratic-or-worse growth.
