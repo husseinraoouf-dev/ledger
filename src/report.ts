@@ -1,0 +1,159 @@
+// Turns the engine's structured day reports into the printed output.
+// Formatting only: every number here was computed by the engine.
+
+import type { Authorization } from './authorizations.ts';
+import type { AccountDayReport, DayReport, Engine, EngineError, EventOutcome } from './engine.ts';
+import type { Account, Day, Entry } from './ledger.ts';
+import { type Currency, format, type Minor } from './money.ts';
+
+const money = (amount: Minor, currency: Currency): string =>
+  `${currency} ${format(amount, currency)}`;
+
+function describeEvent(outcome: EventOutcome, currencyOf: (id: string) => Currency): string {
+  const { event } = outcome;
+  const what =
+    event._tag === 'Reversal'
+      ? `REVERSAL of ${event.target}`
+      : event._tag === 'Authorization' || event._tag === 'Settlement'
+        ? `${event._tag.toUpperCase()} ${event.authId} ${event.currency} ${event.amount}`
+        : `${event._tag.toUpperCase()} ${event.currency} ${event.amount}`;
+  const late = outcome.late ? `  (late: listed for Day ${event.day})` : '';
+  const parts =
+    outcome.entries.length > 1
+      ? `  as ${outcome.entries.map((e) => format(e.amount, currencyOf(e.account))).join(' + ')}`
+      : '';
+  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}`;
+}
+
+export function describeError(error: EngineError): string {
+  switch (error._tag) {
+    case 'UnknownAccount':
+      return `unknown account ${error.account}`;
+    case 'CurrencyMismatch':
+      return `${error.account} is ${error.expected}, event is in ${error.got}`;
+    case 'UnknownAuthorization':
+      return `settlement references ${error.authId}, which was never authorized; nothing posted`;
+    case 'AuthorizationNotOpen':
+      return `settlement references ${error.authId}, which is ${error.status}`;
+    case 'AuthorizationAccountMismatch':
+      return `${error.authId} belongs to ${error.authAccount}, not ${error.settlementAccount}`;
+    case 'SettlementExceedsHold':
+      return `settlement for ${error.authId} is larger than its hold`;
+    case 'ReversalTargetInvalid':
+      return `cannot reverse ${error.target}: ${error.reason}`;
+    case 'AlreadyReversed':
+      return `${error.target} was already reversed by ${error.by}`;
+    case 'ValueDateInFuture':
+      return `${error.eventId} is value-dated Day ${error.valueDay}, after its booking day ${error.bookingDay}`;
+    case 'OutsideWindow':
+      return `${error.eventId} is dated Day ${error.day}, outside the window`;
+    case 'OverdraftFeeNotConfigured':
+      return `${error.account} negative on Day ${error.valueDay}, but no overdraft fee is defined in ${error.currency}`;
+    case 'InvalidAmount':
+      return `amount "${error.text}" is not a valid ${error.currency} amount: ${error.reason}`;
+  }
+}
+
+function describeAuthorization(auth: Authorization, currency: Currency): string {
+  const held = money(auth.held, currency);
+  if (auth.status === 'DECLINED') {
+    const before = auth.availableAfter + auth.held;
+    return `  ${auth.authId}  DECLINED on Day ${auth.decidedDay}: available ${format(before, currency)} - ${format(auth.held, currency)} = ${format(auth.availableAfter, currency)} < 0`;
+  }
+  if (auth.status === 'SETTLED') {
+    return `  ${auth.authId}  SETTLED on Day ${auth.settledDay}: held ${held}, settled ${format(auth.settledAmount ?? 0, currency)}, released ${format(auth.released ?? 0, currency)}`;
+  }
+  return `  ${auth.authId}  APPROVED on Day ${auth.decidedDay}: hold ${held} active, available after hold ${format(auth.availableAfter, currency)}`;
+}
+
+function describeFee(entry: Entry, currency: Currency): string {
+  const label = entry.kind === 'FEE' ? 'fee     ' : 'refunded';
+  return `${label} ${format(Math.abs(entry.amount), currency)} value Day ${entry.valueDay}`;
+}
+
+function describeAccount(a: AccountDayReport): string[] {
+  const c = a.account.currency;
+  const lines = [
+    `${a.account.id} (${c})  closing ledger ${format(a.closing, c)}  holds ${format(a.activeHolds, c)}  available ${format(a.available, c)}`,
+  ];
+  for (const r of a.restated) {
+    lines.push(
+      `  restated   Day ${r.valueDay} closing ${format(r.before, c)} -> ${format(r.after, c)}`,
+    );
+  }
+  lines.push(
+    a.fees.length === 0
+      ? '  fees       none'
+      : a.fees
+          .map((f, i) => `  ${i === 0 ? 'fees      ' : '          '} ${describeFee(f, c)}`)
+          .join('\n'),
+  );
+  const interest = a.interest
+    .map((r) =>
+      r.kind === 'ACCRUAL'
+        ? `accrual Day ${r.forDay} ${format(r.amount, c)}`
+        : `adjust Day ${r.forDay} ${r.amount > 0 ? '+' : ''}${format(r.amount, c)}`,
+    )
+    .join(', ');
+  lines.push(`  interest   ${interest}`);
+  if (a.capitalized !== undefined) {
+    lines.push(`  capitalized interest ${format(a.capitalized.amount, c)} credited`);
+  }
+  return lines;
+}
+
+export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): string {
+  const currencyOf = (id: string): Currency => accounts.find((a) => a.id === id)?.currency ?? 'AED';
+  const lines = [`=== Day ${report.day} ===`, 'Events'];
+  lines.push(
+    ...(report.events.length === 0
+      ? ['  none']
+      : report.events.map((o) => describeEvent(o, currencyOf))),
+  );
+  for (const a of report.accounts) lines.push(...describeAccount(a));
+  lines.push('Authorizations');
+  lines.push(
+    ...(report.authorizations.length === 0
+      ? ['  none']
+      : report.authorizations.map((auth) => describeAuthorization(auth, currencyOf(auth.account)))),
+  );
+  lines.push('Errors');
+  lines.push(
+    ...(report.errors.length === 0
+      ? ['  none']
+      : report.errors.map((e) => `  ${describeError(e)}`)),
+  );
+  return lines.join('\n');
+}
+
+/** Every day as known after the last close: the corrected history. */
+export function formatFinal(
+  engine: Engine,
+  accounts: ReadonlyArray<Account>,
+  lastDay: Day,
+): string {
+  const lines = [`=== Final view: every day as known after Day ${lastDay} ===`];
+  for (const account of accounts) {
+    const c = account.currency;
+    lines.push(`${account.id} (${c})`);
+    lines.push('  day   closing      net fees    interest');
+    const entries = engine.ledger.forAccount(account.id);
+    for (let d = 1; d <= lastDay; d++) {
+      const closing = engine.ledger.balance(account.id, { valueDay: d });
+      const fees = entries
+        .filter((e) => (e.kind === 'FEE' || e.kind === 'FEE_REVERSAL') && e.valueDay === d)
+        .reduce((sum, e) => sum + e.amount, 0);
+      const interest = engine.interest
+        .filter((r) => r.account === account.id && r.forDay === d)
+        .reduce((sum, r) => sum + r.amount, 0);
+      lines.push(
+        `  ${String(d).padEnd(5)} ${format(closing, c).padStart(10)}  ${format(-fees, c).padStart(10)}  ${format(interest, c).padStart(10)}`,
+      );
+    }
+    const total = engine.interest
+      .filter((r) => r.account === account.id)
+      .reduce((sum, r) => sum + r.amount, 0);
+    lines.push(`  interest capitalized ${money(total, c)}`);
+  }
+  return lines.join('\n');
+}

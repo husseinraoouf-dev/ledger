@@ -75,7 +75,6 @@ export interface EventOutcome {
   readonly late: boolean;
   readonly entries: ReadonlyArray<Entry>;
   readonly error?: EngineError;
-  readonly detail?: string;
 }
 
 type Applied = Omit<EventOutcome, 'late'>;
@@ -262,8 +261,7 @@ export class Engine {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
-      const available = this.available(account.id);
-      const { approved, after } = decide(available, amount);
+      const { approved, after } = decide(this.available(account.id), amount);
       this.authorizations.recordDecision({
         authId: event.authId,
         account: account.id,
@@ -272,12 +270,7 @@ export class Engine {
         approved,
         availableAfter: after,
       });
-      return {
-        event,
-        status: approved ? 'APPROVED' : 'DECLINED',
-        entries: [],
-        detail: `available ${available} - hold ${amount} = ${after}`,
-      } satisfies Applied;
+      return { event, status: approved ? 'APPROVED' : 'DECLINED', entries: [] } satisfies Applied;
     });
   }
 
@@ -286,7 +279,7 @@ export class Engine {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
-      const auth = yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
+      yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
       const entry = this.ledger.append({
         id: event.id,
         account: account.id,
@@ -297,12 +290,7 @@ export class Engine {
         source: event.id,
       });
       this.authorizations.recordSettlement(event.authId, amount, this.#day);
-      return {
-        event,
-        status: 'SETTLED',
-        entries: [entry],
-        detail: `hold ${auth.held} released, ${auth.held - amount} back to available`,
-      } satisfies Applied;
+      return { event, status: 'SETTLED', entries: [entry] } satisfies Applied;
     });
   }
 

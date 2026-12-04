@@ -119,3 +119,10 @@ The reversal uses the value day given in the event. E9's is Day 2, the same as E
 - The only error in the window is `UnknownAuthorization` for Auth-Z on Day 4.
 
 Every number matches the hand calculation from the design discussion, except the E8 available balance I corrected earlier (−155.00).
+
+**10:33 — Printed report and `pnpm replay`.** `src/report.ts` formats the engine's structured day reports, and `src/replay.ts` runs the stream through `nub`.
+
+- **Per day:** each event with its outcome (late arrivals flagged, instalments shown), then for each account the closing ledger balance, holds, available, restated past days, fees charged or refunded (with value day) and interest accruals or adjustments. Then every authorization's state, with the numbers behind a decline, and the day's errors in words.
+- **After Day 6:** a final view of every day as now known (closing, net fees, interest), and the capitalized totals.
+- **Removed the engine's `detail` strings.** They printed raw minor units ("25000"). The report now builds those lines from the structured data instead.
+- Checked the output by eye against the hand calculation. It matches, including Auth-B's decline line: −155.00 − 90.00 = −245.00.
