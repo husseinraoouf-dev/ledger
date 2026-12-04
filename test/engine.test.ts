@@ -269,6 +269,23 @@ describe('Engine: reversals', () => {
       expect(ofReversal._tag).toBe('ReversalTargetInvalid');
     }),
   );
+
+  it.effect('a reversal may not be value-dated before the entry it reverses', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(debit('D1', 3, '100.00'));
+      yield* engine.submit(credit('C1', 4, '500.00'));
+      const early = yield* Effect.flip(engine.submit(reverse('R1', 4, 'D1', 2)));
+      expect(early).toMatchObject({ _tag: 'ReversalTargetInvalid', target: 'D1' });
+      expect(engine.ledger.entries.some((e) => e.source === 'R1')).toBe(false);
+      // Same value day or later is fine: here the debit stands on Day 3 and is undone from Day 4.
+      yield* engine.submit(reverse('R2', 4, 'D1', 4));
+      // Day 3 still closed at -100.00, so its fee stands: -100.00 - 25.00.
+      expect(engine.ledger.balance('ACC-001', { valueDay: 3 })).toBe(-12_500);
+      // Day 4: -125.00 + 500.00 + 100.00 reversed.
+      expect(engine.ledger.balance('ACC-001', { valueDay: 4 })).toBe(47_500);
+    }),
+  );
 });
 
 /** Events E1..E8 of the stream, for ACC-001. */

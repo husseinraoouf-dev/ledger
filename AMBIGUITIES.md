@@ -191,8 +191,8 @@ Because value dates can't be in the future (item 33), the money and the release 
 ### 26. What a reversal reverses, and on which value day
 
 - E9 carries no amount. It is read as a **full** reversal: an equal and opposite REVERSAL entry pointing at E7. Partial reversals are not modelled.
-- **Value day:** the reversal uses its own event's value date (Day 2), which matches E7's. If a reversal carried a later value day than its target, the original would stand on the days in between. The engine allows that, because a reversal value-dated to "today" is a real practice. It just doesn't occur here.
-- **Refused:** reversing an entry that doesn't exist on the account, reversing a reversal, settlement, fee or interest entry by an event, and reversing the same entry twice.
+- **Value day:** the reversal uses its own event's value date (Day 2), which matches E7's. If a reversal carried a later value day than its target, the original would stand on the days in between. The engine allows that, because a reversal value-dated to "today" is a real practice. It just doesn't occur here. An _earlier_ value day than the target's is refused (item 36).
+- **Refused:** reversing an entry that doesn't exist on the account, reversing a reversal, settlement, fee or interest entry by an event, reversing the same entry twice, and a reversal value-dated before its target.
 
 ### 27. Does a reversal restore "everything"?
 
@@ -264,5 +264,9 @@ The interest credit is value-dated Day 6, so it is part of Day 6's closing ledge
 
 ### 36. A reversal value-dated before the entry it reverses
 
-The engine accepts a reversal whose value day is earlier than its target's. The reversal then counts on days when the original did not yet apply, so those days show a credit that never had a matching debit.
-The random streams generate this case, and every property still holds, because fees and interest simply follow the resulting balances. But it makes no business sense, and a production ledger should refuse it. The fix is one more `ReversalTargetInvalid` check. It is not made yet, so the engine matches what the docs describe.
+The engine first accepted a reversal whose value day is earlier than its target's. The reversal then counted on days when the original did not yet apply, so those days showed a credit that never had a matching debit.
+The random streams generate this case. Every property still held, because fees and interest simply follow the resulting balances, but it makes no business sense.
+
+- **Now refused** with `ReversalTargetInvalid` ("value Day 2 is before the target's value Day 3"). Nothing is posted.
+- **The same or a later value day is still allowed.** A reversal value-dated to the day it is processed is a real practice: the original stands until then.
+- **In this stream** E9 has the same value day as E7 (Day 2), so nothing changes. A unit test pins both sides.

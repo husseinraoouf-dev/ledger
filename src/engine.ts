@@ -315,6 +315,16 @@ export class Engine {
           }),
         );
       }
+      // A reversal can't count before the entry it undoes: on the days in between
+      // it would be a credit (or debit) with nothing to cancel.
+      if (event.valueDay < target.valueDay) {
+        return yield* Effect.fail(
+          new ReversalTargetInvalid({
+            target: event.target,
+            reason: `value Day ${event.valueDay} is before the target's value Day ${target.valueDay}`,
+          }),
+        );
+      }
       const earlier = this.ledger.entries.find(
         (e) => e.kind === 'REVERSAL' && e.reverses === target.id,
       );

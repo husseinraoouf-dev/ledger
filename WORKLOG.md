@@ -249,3 +249,11 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   - A new test covers the other side: −2.20 + 2.00 is still charged.
   - The fee property no longer needs its interest exception; it is now the plain rule.
   - `pnpm check`: 77 tests. Deep run: 5,000 streams per property, all pass.
+
+**18:00 — Refuse reversals value-dated before their target (AMBIGUITIES #36).** The random streams had shown that the engine accepted a reversal dated before the entry it undoes, which puts a credit on days where there was nothing to cancel. `#reverse` now fails with `ReversalTargetInvalid` when the reversal's value day is earlier than the target's. The same or a later value day is still allowed.
+
+- **New unit test:** a debit value-dated Day 3, reversed with value Day 2, is refused and nothing is posted. Reversed with value Day 4, it is accepted.
+- **Test bug in my first draft:** I forgot that Day 3, closing at −100.00, is charged a fee when Day 3 closes, so its balance is −125.00, not −100.00. Fixed the expectations.
+- The generator keeps producing such reversals; they now exercise the refusal path. The reversal property already used the target's own value day, so it is unaffected.
+- Replay output byte-identical (E9 and E7 share value Day 2). `pnpm check`: 78 tests.
+- Updated AMBIGUITIES items 26 and 36.

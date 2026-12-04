@@ -8,7 +8,8 @@
 // - settlements mostly reference an earlier authorization, for an amount up
 //   to 120% of its hold (so some exceed it), and sometimes an unknown one;
 // - reversals reference an earlier credit or debit, sometimes the same one
-//   twice, and sometimes one that doesn't exist.
+//   twice, sometimes one that doesn't exist, and sometimes value-dated before
+//   their target (refused since AMBIGUITIES.md item 36).
 // Invalid references are kept on purpose: they must be rejected cleanly.
 
 import { Arbitrary, Schema } from 'effect';
