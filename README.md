@@ -1,0 +1,86 @@
+# ledger
+
+An in-memory account ledger core. It covers value-dated entries, authorization holds, overdraft fees and daily interest with capitalization.
+There is no web layer, persistence, UI or database. The ledger is exercised by replaying a fixed six-day event stream (Day 1 to Day 6) and by a test suite.
+
+## Run it
+
+The toolchain is pinned in `mise.toml` (Node 26.14.0, pnpm 12.26.0, nub 0.11.3). Every npm dependency is pinned to an exact version.
+
+```sh
+mise install          # installs the pinned Node, pnpm and nub
+pnpm install          # installs dependencies from pnpm-lock.yaml
+
+pnpm replay           # replays the event stream and prints each day's report
+pnpm test             # the main test suite (green)
+pnpm test:failing     # the one deliberately failing test (red, see below)
+pnpm check            # format check, lint, type check and the main suite
+```
+
+If mise isn't activated in your shell, prefix commands with `mise exec --`, for example `mise exec -- pnpm replay`.
+
+## Read the replay output
+
+`pnpm replay` prints one section per processing day, then a final view.
+Each day section shows **what the ledger knew at the end of that day**. A later back-valued entry does not rewrite an earlier section. It shows up as `restated` lines on the day it arrived.
+
+```text
+=== Day 5 ===
+Events
+  E7   ACC-001  DEBIT AED 620.00, value Day 2  -> BOOKED
+  E8   ACC-001  AUTHORIZATION Auth-B AED 90.00, value Day 5  -> DECLINED
+ACC-001 (AED)  closing ledger -230.00  holds 0.00  available -230.00
+  restated   Day 2 closing 250.00 -> -395.00
+  restated   Day 3 closing 650.00 -> 5.00
+  restated   Day 4 closing 465.00 -> -205.00
+  fees       fee      25.00 value Day 2
+             fee      25.00 value Day 4
+             fee      25.00 value Day 5
+  interest   adjust Day 2 -0.10, adjust Day 3 -0.26, adjust Day 4 -0.19, accrual Day 5 0.00
+...
+Authorizations
+  Auth-A  SETTLED on Day 4: held AED 200.00, settled 185.00, released 15.00
+  Auth-B  DECLINED on Day 5: available -155.00 - 90.00 = -245.00 < 0
+Errors
+  none
+```
+
+| Line                  | Meaning                                                                                                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Events`              | Each event processed that day and its outcome: `BOOKED`, `APPROVED`, `DECLINED`, `SETTLED`, `REVERSED` or `REJECTED`. `late` marks an event for a day that had already closed. It is booked on the current day and keeps its value date. Split credits show their parts. |
+| `closing ledger`      | Sum of every entry known so far with value day ≤ this day, including fees and capitalized interest. Holds are not included.                                                                                                                                              |
+| `holds` / `available` | Active authorization holds, and the closing ledger balance minus those holds.                                                                                                                                                                                            |
+| `restated`            | A past day whose closing balance changed since it was last printed, shown as before → after.                                                                                                                                                                             |
+| `fees`                | Fee entries booked at this day's close, each with the value day it is charged to. `refunded` is a fee reversal. The value day of a fee is the day that was negative, so a fee booked on Day 5 can say `value Day 2`.                                                     |
+| `interest`            | `accrual Day N` is this day's interest. `adjust Day N` corrects an earlier day's interest after its balance was restated. On Day 6, `capitalized interest` is the single credit of all of it into the ledger.                                                            |
+| `Authorizations`      | The state of every authorization seen so far, with the numbers behind a decline.                                                                                                                                                                                         |
+| `Errors`              | Events refused that day, in words. A declined authorization is a normal outcome, not an error.                                                                                                                                                                           |
+
+The **final view** after Day 6 lists every day as the ledger knows it at the end of the window: closing balance, net fees and net interest per value day.
+Compare it with the per-day sections to see what the back-valued events changed. For example, Day 2 was 250.00 when it closed, −395.00 after E7 and its fee, and 250.00 again after E9 and the fee refund.
+
+## Tests
+
+- `test/criteria.test.ts` has one test per acceptance criterion, named with its verdict (`ACCEPTED` or `REFUSED`). Refused criteria assert what the ledger does instead. The reasons are in [REJECTED.md](REJECTED.md).
+- `test/stream.test.ts` replays the whole stream and pins every printed number.
+- `test/money.test.ts`, `ledger.test.ts`, `authorizations.test.ts` and `engine.test.ts` are unit tests for each module.
+- `test/failing/reversal-restores-state.test.ts` **fails on purpose**. It runs in its own vitest project, so `pnpm test` and `pnpm check` stay meaningful.
+  It checks whether reversing E7 returns the account to exactly the state it would have had without E7. Balances, fees and interest do return. Auth-B's decline does not. The comments in the test explain what that reveals about the design.
+
+## Layout
+
+| File                             | Role                                                                                           |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/money.ts`                   | Integer minor units, parsing, half-up rounding, exact splitting                                |
+| `src/ledger.ts`                  | Append-only entries with booking day and value day; balances are always computed, never stored |
+| `src/authorizations.ts`          | Append-only authorization log, holds, the approval rule, settlement checks                     |
+| `src/engine.ts`                  | Event intake, day close (fees, interest, capitalization), restatements                         |
+| `src/events.ts`, `src/stream.ts` | Event types; the accounts, rules and event stream as data                                      |
+| `src/report.ts`, `src/replay.ts` | Printing                                                                                       |
+
+## Other docs
+
+- [NUMBERS.md](NUMBERS.md): every constant and why it has that value.
+- [AMBIGUITIES.md](AMBIGUITIES.md): every point where the rules allow more than one reading, and the reading chosen.
+- [REJECTED.md](REJECTED.md): acceptance criteria refused, and approaches dropped along the way.
+- [WORKLOG.md](WORKLOG.md): what was done, and when.

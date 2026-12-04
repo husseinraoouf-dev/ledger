@@ -146,3 +146,9 @@ Refused criteria assert what the ledger does instead. The reasons go in REJECTED
 - **What fails, on purpose:** Auth-B. In the real run it was declined on Day 5 against −155.00, a balance that only existed because of E7. In the counterfactual it is approved with a 90.00 hold, leaving 376.03 available instead of 466.03.
 - **What it reveals:** a reversal corrects money, but it can't take back a decision we already sent out. The ledger restates; the authorization log must not, because it records what we told the merchant. The comments in the test lay this out, and the architecture doc picks it up as a production control: a report of decisions made while a back-valued error was live.
 - **Kept out of `pnpm test` / `pnpm check`** through a separate vitest project, so the main suite stays green and a real regression is still visible. `pnpm test:failing` runs it and fails with `expected 'DECLINED' to be 'APPROVED'`.
+
+**14:45 — README.** Replaced the placeholder README with how to install (mise, then pnpm) and run (`replay`, `test`, `test:failing`, `check`), and how to read the replay output line by line.
+
+- Leads with the one point a reader most needs: each day section is the ledger _as known at the end of that day_. Back-valued entries show up as `restated` lines on the day they arrive, and the final view shows the corrected history.
+- Explains why `pnpm test` is green while `pnpm test:failing` is red.
+- Uses a real excerpt of Day 5's output, so the example can't drift from what the code prints. Rechecked it against a fresh `pnpm replay`.
