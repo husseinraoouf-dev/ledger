@@ -126,24 +126,24 @@ describe('Engine: properties over random streams', () => {
   );
 });
 
+/** What should come back: every day's closing, every day's net fee, and the interest. */
+const outcome = (engine: Engine) =>
+  days.map((d) => ({
+    day: d,
+    closing: engine.ledger.balance(ACC, { valueDay: d }),
+    netFee: engine.ledger
+      .forAccount(ACC)
+      .filter((e) => isFee(e) && e.valueDay === d)
+      .reduce((sum, e) => sum + e.amount, 0),
+    interest: engine.interest
+      .filter((r) => r.account === ACC && r.forDay === d)
+      .reduce((sum, r) => sum + r.amount, 0),
+  }));
+
 describe('Engine: reversal property', () => {
   // Credits and debits only. With authorizations in the stream, a reversal can't
   // undo a decision already sent (test/failing/), so that part is left out here.
   const postingsOnly = steps({ kinds: ['Credit', 'Debit'] });
-
-  /** What should come back: every day's closing, every day's net fee, and the interest. */
-  const outcome = (engine: Engine) =>
-    days.map((d) => ({
-      day: d,
-      closing: engine.ledger.balance(ACC, { valueDay: d }),
-      netFee: engine.ledger
-        .forAccount(ACC)
-        .filter((e) => isFee(e) && e.valueDay === d)
-        .reduce((sum, e) => sum + e.amount, 0),
-      interest: engine.interest
-        .filter((r) => r.account === ACC && r.forDay === d)
-        .reduce((sum, r) => sum + r.amount, 0),
-    }));
 
   it.effect.prop(
     'reversing any credit or debit on Day 6 ends as if it had never been booked',

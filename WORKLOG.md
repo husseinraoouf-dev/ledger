@@ -225,3 +225,5 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - **Authorizations left out on purpose.** With them in the stream, a reversal can't undo a decline already sent; that is what `test/failing/` shows.
 - **Deep run:** 5,000 streams, all pass.
 - **Checked it can fail.** With fee refunds switched off in the engine (the "fees stand" policy from REJECTED.md), this property and the fee property both fail. The reversal property shrinks to a single 0.01 debit on Day 1, reversed on Day 6, which still leaves fees charged. Restored the engine afterwards.
+
+**17:00 — Lint fix.** The previous commit went in with a lint error (`consistent-function-scoping` on the `outcome` helper): my commit command didn't stop on a failed `pnpm check`. Moved the helper to module scope. From now on I commit only after `pnpm check` exits 0.
