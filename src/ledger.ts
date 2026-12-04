@@ -63,11 +63,14 @@ export interface BalanceQuery {
 
 export class Ledger {
   readonly #entries: Entry[] = [];
-  readonly #ids = new Set<string>();
+  // Indexes over the same frozen entries. They only ever grow, like the ledger.
+  readonly #byId = new Map<string, Entry>();
+  readonly #byAccount = new Map<AccountId, Entry[]>();
+  readonly #reversalOf = new Map<string, Entry>();
 
   /** The only write operation. Throws on programming errors: these are bugs, not business outcomes. */
   append(entry: Omit<Entry, 'seq'>): Entry {
-    if (this.#ids.has(entry.id)) throw new Error(`duplicate entry id ${entry.id}`);
+    if (this.#byId.has(entry.id)) throw new Error(`duplicate entry id ${entry.id}`);
     if (!Number.isSafeInteger(entry.amount) || entry.amount === 0) {
       throw new RangeError(
         `entry ${entry.id} needs a non-zero integer amount, got ${entry.amount}`,
@@ -79,7 +82,13 @@ export class Ledger {
     }
     const stored = Object.freeze({ ...entry, seq: this.#entries.length });
     this.#entries.push(stored);
-    this.#ids.add(stored.id);
+    this.#byId.set(stored.id, stored);
+    const own = this.#byAccount.get(stored.account);
+    if (own === undefined) this.#byAccount.set(stored.account, [stored]);
+    else own.push(stored);
+    if (stored.kind === 'REVERSAL' && stored.reverses !== undefined) {
+      this.#reversalOf.set(stored.reverses, stored);
+    }
     return stored;
   }
 
@@ -88,19 +97,25 @@ export class Ledger {
   }
 
   find(id: string): Entry | undefined {
-    return this.#entries.find((e) => e.id === id);
+    return this.#byId.get(id);
   }
 
+  /** The REVERSAL entry that undoes `id`, if any. */
+  reversalOf(id: string): Entry | undefined {
+    return this.#reversalOf.get(id);
+  }
+
+  /** One account's entries in ledger order. A live, read-only view. */
   forAccount(account: AccountId): ReadonlyArray<Entry> {
-    return this.#entries.filter((e) => e.account === account);
+    return this.#byAccount.get(account) ?? [];
   }
 
   /** Closing ledger balance for a value day, optionally as known on an earlier booking day. */
   balance(account: AccountId, query: BalanceQuery): Minor {
     const { valueDay, asOfDay = Number.POSITIVE_INFINITY, exclude } = query;
     let total = 0;
-    for (const e of this.#entries) {
-      if (e.account !== account || e.valueDay > valueDay || e.bookingDay > asOfDay) continue;
+    for (const e of this.forAccount(account)) {
+      if (e.valueDay > valueDay || e.bookingDay > asOfDay) continue;
       if (exclude?.(e) === true) continue;
       total += e.amount;
     }

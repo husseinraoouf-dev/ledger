@@ -263,10 +263,27 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
 - `src/scale.ts` (`pnpm scale`) generates deterministic synthetic streams (fixed-seed PRNG): N accounts, 10 events per account per day, 5% back-valued up to 3 days. It times `engine.run`. `--quick` skips the largest cases.
 - **Baseline:**
 
-  | Accounts | Days | Events | Time |
-  |---|---|---|---|
-  | 10 | 6 | 600 | 65 ms |
-  | 100 | 6 | 6,000 | 3,083 ms |
-  | 100 | 30 | 30,000 | 220,678 ms |
+  | Accounts | Days | Events | Time       |
+  | -------- | ---- | ------ | ---------- |
+  | 10       | 6    | 600    | 65 ms      |
+  | 100      | 6    | 6,000  | 3,083 ms   |
+  | 100      | 30   | 30,000 | 220,678 ms |
 
 - 10× the events costs ~47× the time; a 5× longer window costs ~70×. That is the superlinear growth predicted: every balance query scans every entry in the ledger, all accounts included, and every close re-walks every day back to Day 1. The 100× case (1,000 accounts) is running in the background.
+
+**18:40 — Indexes by id and by account.** No behaviour change; the replay output is byte-identical and all 78 tests pass.
+
+- **Ledger:** entries indexed by id (`find`, the duplicate check), by account (`forAccount`, and `balance` now scans only that account's entries), and by reversal target (`reversalOf`, replacing a full scan in `#reverse`).
+- **Authorizations:** the derived view of each authorization and each account's open-hold total are kept up to date as records are appended, instead of being rebuilt by replaying the whole log on every `get` / `activeHolds`. The append-only log stays the source; the view is derived from it as records arrive.
+- **Interest journal:** a running sum per account and value day, instead of filtering the whole journal for every lookup.
+- **Results:**
+
+  | Case                                         | Before                   | After      |
+  | -------------------------------------------- | ------------------------ | ---------- |
+  | 100 accounts, 6 days (6,000 events)          | 3,083 ms                 | 143–194 ms |
+  | 100 accounts, 30 days (30,000 events)        | 220,678 ms               | 661–712 ms |
+  | 1,000 accounts, 6 days (60,000 events, 100×) | (baseline still running) | 1,045 ms   |
+  | 100 accounts, 90 days (90,000 events)        | —                        | 7,015 ms   |
+
+- **The lesson for the architecture doc:** the first thing to break at 100× was not append-only itself. It was every query scanning every account. Accounts never interact, so partitioning by account is the first, cheapest fix.
+- Volume now scales about linearly (10× events ≈ 5× time). Window length is still superlinear (3× days ≈ 10× time): each close walks every day back to Day 1, and each balance re-sums the account's entries. Checkpoints and a back-value horizon come next.

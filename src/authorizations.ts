@@ -73,42 +73,50 @@ export class AuthorizationBook {
     return this.#log;
   }
 
+  /** Current view of each authorization, updated as records are appended. */
+  readonly #view = new Map<string, Authorization>();
+  /** Sum of open holds per account. */
+  readonly #holds = new Map<AccountId, Minor>();
+
   get(authId: string): Authorization | undefined {
-    let auth: Authorization | undefined;
-    for (const r of this.#log) {
-      if (r.authId !== authId) continue;
-      if (r.type === 'DECIDED') {
-        auth = {
-          authId,
-          account: r.account,
-          held: r.amount,
-          status: r.approved ? 'APPROVED' : 'DECLINED',
-          decidedDay: r.day,
-          availableAfter: r.availableAfter,
-        };
-      } else if (auth !== undefined) {
-        auth = {
-          ...auth,
-          status: 'SETTLED',
-          settledAmount: r.amount,
-          settledDay: r.day,
-          released: r.released,
-        };
-      }
-    }
-    return auth;
+    return this.#view.get(authId);
   }
 
   all(): ReadonlyArray<Authorization> {
-    const ids = [...new Set(this.#log.map((r) => r.authId))];
-    return ids.flatMap((id) => this.get(id) ?? []);
+    return [...this.#view.values()];
   }
 
   /** Sum of holds that are approved and not yet settled. */
   activeHolds(account: AccountId): Minor {
-    return this.all()
-      .filter((a) => a.account === account && a.status === 'APPROVED')
-      .reduce((sum, a) => sum + a.held, 0);
+    return this.#holds.get(account) ?? 0;
+  }
+
+  #apply(r: AuthRecord): Authorization {
+    const before = this.#view.get(r.authId);
+    let auth: Authorization;
+    if (r.type === 'DECIDED') {
+      auth = {
+        authId: r.authId,
+        account: r.account,
+        held: r.amount,
+        status: r.approved ? 'APPROVED' : 'DECLINED',
+        decidedDay: r.day,
+        availableAfter: r.availableAfter,
+      };
+      if (r.approved) this.#holds.set(r.account, this.activeHolds(r.account) + r.amount);
+    } else {
+      if (before === undefined) throw new Error(`settlement record for unknown ${r.authId}`);
+      auth = {
+        ...before,
+        status: 'SETTLED',
+        settledAmount: r.amount,
+        settledDay: r.day,
+        released: r.released,
+      };
+      this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
+    }
+    this.#view.set(r.authId, auth);
+    return auth;
   }
 
   /** Record a decision. Throws if the id is reused: the engine must check first. */
@@ -116,8 +124,9 @@ export class AuthorizationBook {
     if (this.get(record.authId) !== undefined) {
       throw new Error(`authorization ${record.authId} already decided`);
     }
-    this.#log.push(Object.freeze({ type: 'DECIDED', ...record }));
-    return this.get(record.authId)!;
+    const frozen: AuthRecord = Object.freeze({ type: 'DECIDED', ...record });
+    this.#log.push(frozen);
+    return this.#apply(frozen);
   }
 
   /**
@@ -160,9 +169,14 @@ export class AuthorizationBook {
   recordSettlement(authId: string, amount: Minor, day: Day): Authorization {
     const auth = this.get(authId);
     if (auth?.status !== 'APPROVED') throw new Error(`settling ${authId} without validation`);
-    this.#log.push(
-      Object.freeze({ type: 'SETTLED', authId, amount, day, released: auth.held - amount }),
-    );
-    return this.get(authId)!;
+    const frozen: AuthRecord = Object.freeze({
+      type: 'SETTLED',
+      authId,
+      amount,
+      day,
+      released: auth.held - amount,
+    });
+    this.#log.push(frozen);
+    return this.#apply(frozen);
   }
 }

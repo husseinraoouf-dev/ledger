@@ -115,6 +115,8 @@ export class Engine {
   readonly ledger = new Ledger();
   readonly authorizations = new AuthorizationBook();
   readonly #interest: InterestRecord[] = [];
+  /** Interest recorded per account and value day: the journal, summed as it is written. */
+  readonly #interestByDay = new Map<AccountId, Map<Day, Minor>>();
   /** Last closing balance we reported for each (account, value day). */
   readonly #reported = new Map<AccountId, Map<Day, Minor>>();
   readonly #config: EngineConfig;
@@ -325,9 +327,7 @@ export class Engine {
           }),
         );
       }
-      const earlier = this.ledger.entries.find(
-        (e) => e.kind === 'REVERSAL' && e.reverses === target.id,
-      );
+      const earlier = this.ledger.reversalOf(target.id);
       if (earlier !== undefined) {
         return yield* Effect.fail(new AlreadyReversed({ target: target.id, by: earlier.source }));
       }
@@ -455,9 +455,13 @@ export class Engine {
   }
 
   #interestRecordedFor(account: AccountId, forDay: Day): Minor {
-    return this.#interest
-      .filter((r) => r.account === account && r.forDay === forDay)
-      .reduce((sum, r) => sum + r.amount, 0);
+    return this.#interestByDay.get(account)?.get(forDay) ?? 0;
+  }
+
+  #interestTotal(account: AccountId): Minor {
+    let total = 0;
+    for (const amount of this.#interestByDay.get(account)?.values() ?? []) total += amount;
+    return total;
   }
 
   #accrueInterest(account: Account, today: Day): InterestRecord[] {
@@ -465,6 +469,12 @@ export class Engine {
     const record = (r: InterestRecord): void => {
       const frozen = Object.freeze(r);
       this.#interest.push(frozen);
+      let days = this.#interestByDay.get(r.account);
+      if (days === undefined) {
+        days = new Map();
+        this.#interestByDay.set(r.account, days);
+      }
+      days.set(r.forDay, (days.get(r.forDay) ?? 0) + r.amount);
       recorded.push(frozen);
     };
     // Past days first: a back-valued entry may have changed what they earned.
@@ -492,9 +502,7 @@ export class Engine {
   }
 
   #capitalize(account: Account, today: Day): Entry | undefined {
-    const total = this.#interest
-      .filter((r) => r.account === account.id)
-      .reduce((sum, r) => sum + r.amount, 0);
+    const total = this.#interestTotal(account.id);
     // The spec's rule: the capitalized total is exactly the sum of the rounded
     // daily accruals. Adjustments make this hold by construction, so there is
     // never a remainder to discard. If it ever fails, that is a bug: stop.
