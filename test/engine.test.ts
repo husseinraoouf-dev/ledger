@@ -11,7 +11,12 @@ const config: EngineConfig = {
   lastDay: 6,
 };
 
-const credit = (id: string, day: number, amount: string, valueDay = day): Event => ({
+const credit = (
+  id: string,
+  day: number,
+  amount: string,
+  valueDay = day,
+): Extract<Event, { _tag: 'Credit' }> => ({
   _tag: 'Credit',
   id,
   day,
@@ -210,6 +215,51 @@ describe('Engine: authorizations and settlements', () => {
       expect(outcome.status).toBe('DECLINED');
       expect(engine.authorizations.activeHolds('ACC-001')).toBe(0);
       expect(engine.ledger.balance('ACC-001', { valueDay: 5 })).toBe(-15_500);
+    }),
+  );
+});
+
+const reverse = (id: string, day: number, target: string, valueDay: number): Event => ({
+  _tag: 'Reversal',
+  id,
+  day,
+  account: 'ACC-001',
+  target,
+  valueDay,
+});
+
+describe('Engine: reversals', () => {
+  it.effect('E9 adds an opposite entry; E7 stays in the ledger and Day 2 nets back to 250.00', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('E1', 1, '1200.00'));
+      yield* engine.submit(debit('E2', 1, '950.00'));
+      yield* engine.submit(debit('E7', 5, '620.00', 2));
+      const outcome = yield* engine.submit(reverse('E9', 6, 'E7', 2));
+      expect(outcome.status).toBe('REVERSED');
+      expect(outcome.entries[0]).toMatchObject({
+        kind: 'REVERSAL',
+        amount: 62_000,
+        reverses: 'E7',
+        bookingDay: 6,
+        valueDay: 2,
+      });
+      expect(engine.ledger.find('E7')).toMatchObject({ amount: -62_000 });
+      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(25_000);
+    }),
+  );
+
+  it.effect('an entry can be reversed only once, and only if it exists on the account', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(debit('E7', 1, '620.00'));
+      yield* engine.submit(reverse('E9', 1, 'E7', 1));
+      const twice = yield* Effect.flip(engine.submit(reverse('E9b', 1, 'E7', 1)));
+      expect(twice).toMatchObject({ _tag: 'AlreadyReversed', by: 'E9' });
+      const missing = yield* Effect.flip(engine.submit(reverse('E9c', 1, 'E404', 1)));
+      expect(missing._tag).toBe('ReversalTargetInvalid');
+      const ofReversal = yield* Effect.flip(engine.submit(reverse('E9d', 1, 'E9', 1)));
+      expect(ofReversal._tag).toBe('ReversalTargetInvalid');
     }),
   );
 });

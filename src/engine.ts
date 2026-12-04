@@ -8,9 +8,11 @@
 import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
 import {
+  AlreadyReversed,
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
+  ReversalTargetInvalid,
   UnknownAccount,
   ValueDateInFuture,
 } from './errors.ts';
@@ -25,7 +27,7 @@ export interface EngineConfig {
 
 export type EngineError = LedgerError | InvalidAmount;
 
-export type EventStatus = 'BOOKED' | 'APPROVED' | 'DECLINED' | 'SETTLED' | 'REJECTED';
+export type EventStatus = 'BOOKED' | 'APPROVED' | 'DECLINED' | 'SETTLED' | 'REVERSED' | 'REJECTED';
 
 export interface EventOutcome {
   readonly event: Event;
@@ -159,6 +161,8 @@ export class Engine {
         return this.#authorize(event);
       case 'Settlement':
         return this.#settle(event);
+      case 'Reversal':
+        return this.#reverse(event);
     }
   }
 
@@ -236,6 +240,47 @@ export class Engine {
         entries: [entry],
         detail: `hold ${auth.held} released, ${auth.held - amount} back to available`,
       } satisfies Applied;
+    });
+  }
+
+  /**
+   * Undo an earlier credit or debit with an equal and opposite REVERSAL entry.
+   * The original entry stays; the pair nets to zero from the reversal's value day.
+   */
+  #reverse(event: Extract<Event, { _tag: 'Reversal' }>): Effect.Effect<Applied, EngineError> {
+    return Effect.gen({ self: this }, function* () {
+      const account = yield* this.#account(event.account);
+      const target = this.ledger.find(event.target);
+      if (target?.account !== account.id) {
+        return yield* Effect.fail(
+          new ReversalTargetInvalid({ target: event.target, reason: 'no such entry on account' }),
+        );
+      }
+      if (target.kind !== 'CREDIT' && target.kind !== 'DEBIT') {
+        return yield* Effect.fail(
+          new ReversalTargetInvalid({
+            target: event.target,
+            reason: `${target.kind} entries are not reversible by an event`,
+          }),
+        );
+      }
+      const earlier = this.ledger.entries.find(
+        (e) => e.kind === 'REVERSAL' && e.reverses === target.id,
+      );
+      if (earlier !== undefined) {
+        return yield* Effect.fail(new AlreadyReversed({ target: target.id, by: earlier.source }));
+      }
+      const entry = this.ledger.append({
+        id: event.id,
+        account: account.id,
+        kind: 'REVERSAL',
+        amount: -target.amount,
+        bookingDay: this.#day,
+        valueDay: event.valueDay,
+        source: event.id,
+        reverses: target.id,
+      });
+      return { event, status: 'REVERSED', entries: [entry] } satisfies Applied;
     });
   }
 

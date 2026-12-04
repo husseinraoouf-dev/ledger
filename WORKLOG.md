@@ -58,3 +58,11 @@ Linter setup: allowed Effect's `_tag` field and taught the vitest rules that `it
 - **Auth-Z** has no authorization, so the settlement fails with `UnknownAuthorization` and nothing reaches the ledger: no money leaves.
 - **Auth-B:** after E7 (−620.00 value Day 2) the available balance on Day 5 is −155.00, so the 90.00 hold is declined. No hold is placed and the ledger is unchanged.
 - The day report now includes active holds, the available balance and every authorization's status.
+
+**10:29 — Engine, part 3: reversals.** A reversal appends an equal and opposite REVERSAL entry pointing at its target; the original stays in the ledger. E9 (booked Day 6, value Day 2) adds +620.00, so Day 2 nets back to 250.00 while both E7 and E9 remain on record. Refused as typed errors:
+
+- reversing an entry that doesn't exist on the account;
+- reversing anything other than a CREDIT or DEBIT (a reversal, settlement, fee or interest entry);
+- reversing the same entry twice.
+
+The reversal uses the value day given in the event. E9's is Day 2, the same as E7's, so the pair nets to zero from Day 2 onward. Whether a reversal may carry a different value day than its target is noted for AMBIGUITIES.md.

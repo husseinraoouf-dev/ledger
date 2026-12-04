@@ -27,4 +27,9 @@ export type Event =
       })
   | (EventBase & Monetary & { readonly _tag: 'Debit' })
   | (EventBase & Monetary & { readonly _tag: 'Authorization'; readonly authId: string })
-  | (EventBase & Monetary & { readonly _tag: 'Settlement'; readonly authId: string });
+  | (EventBase & Monetary & { readonly _tag: 'Settlement'; readonly authId: string })
+  | (EventBase & {
+      readonly _tag: 'Reversal';
+      /** Id of the ledger entry being reversed. */
+      readonly target: string;
+    });
