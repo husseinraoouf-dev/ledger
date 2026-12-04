@@ -1,0 +1,28 @@
+// Input events. Amounts stay decimal strings here, exactly as an upstream
+// system would send them. The engine parses them into minor units and
+// rejects any amount it can't represent exactly.
+
+import type { AccountId, Day } from './ledger.ts';
+import type { Currency } from './money.ts';
+
+interface EventBase {
+  readonly id: string;
+  /** Processing day the event belongs to. */
+  readonly day: Day;
+  readonly account: AccountId;
+  readonly valueDay: Day;
+}
+
+interface Monetary {
+  readonly currency: Currency;
+  readonly amount: string;
+}
+
+export type Event =
+  | (EventBase &
+      Monetary & {
+        readonly _tag: 'Credit';
+        /** Post as this many equal instalments that sum exactly to the amount. */
+        readonly instalments?: number;
+      })
+  | (EventBase & Monetary & { readonly _tag: 'Debit' });

@@ -24,7 +24,8 @@
       {
         "additionalTestBlockFunctions": ["it.effect"]
       }
-    ]
+    ],
+    "consistent-return": "off"
   },
   "ignorePatterns": ["node_modules", "coverage"]
 }

@@ -39,3 +39,14 @@ Times are local (UTC+01:00). Each entry is written when the work happens, not re
 Correction to my hand calculation: when E8 arrives on Day 5, the ledger balance is −155.00, not −205.00. Fees are assessed at day close, after E8, so they aren't in the balance yet. Auth-B is still declined (−155.00 − 90.00 = −245.00).
 
 Linter setup: allowed Effect's `_tag` field and taught the vitest rules that `it.effect` is a test block.
+
+**10:27 — Engine, part 1: event intake.** `src/events.ts` and `src/engine.ts`.
+
+- Events keep amounts as decimal strings, as an upstream system would send them. The engine parses them with `parse`, so a bad amount becomes a typed `InvalidAmount` rejection.
+- Processing days only move forward. An event for a later day closes every day in between first.
+- An event for a day that has already closed is a **late arrival**: it is booked on the current day, keeps its value date, and is flagged `late`. This is how E10 (Day 5, listed after E9 on Day 6) will be handled. The alternative, re-sorting the stream by day, would mean pretending we knew about E10 before Day 5 closed.
+- Credits and debits are booked without a funds check: they are booked events, so they already happened. Only authorizations are approved or declined.
+- `instalments` splits a credit with `split`, so E10 becomes E10-1/2/3 = 3.334 / 3.333 / 3.333.
+- Rejections (unknown account, currency mismatch, bad amount, future value date, outside the window) go to the day's outcomes and errors, and the run carries on with the next event.
+- Day close only reports closing balances so far; fees and interest come in the next commits.
+- Turned off the `consistent-return` lint rule: it misfires on an exhaustive `switch`, and TypeScript already checks exhaustiveness.

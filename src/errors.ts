@@ -53,6 +53,19 @@ export class AlreadyReversed extends Data.TaggedError('AlreadyReversed')<{
   readonly by: string;
 }> {}
 
+/** An event value-dated after the day it is booked. Forward-dated entries are out of scope. */
+export class ValueDateInFuture extends Data.TaggedError('ValueDateInFuture')<{
+  readonly eventId: string;
+  readonly valueDay: number;
+  readonly bookingDay: number;
+}> {}
+
+/** An event dated outside the Day 1 .. Day 6 window. */
+export class OutsideWindow extends Data.TaggedError('OutsideWindow')<{
+  readonly eventId: string;
+  readonly day: number;
+}> {}
+
 export type LedgerError =
   | UnknownAccount
   | CurrencyMismatch
@@ -61,4 +74,6 @@ export type LedgerError =
   | AuthorizationAccountMismatch
   | SettlementExceedsHold
   | ReversalTargetInvalid
-  | AlreadyReversed;
+  | AlreadyReversed
+  | ValueDateInFuture
+  | OutsideWindow;
