@@ -76,3 +76,15 @@ The reversal uses the value day given in the event. E9's is Day 2, the same as E
 - **A BHD account going negative** isn't charged: the only fee in the spec is AED 25.00, and charging it to a BHD account would need an invented FX rate. The close reports `OverdraftFeeNotConfigured` instead. It doesn't happen in this stream.
 - **Updated the earlier reversal test.** Moving to Day 6 now closes Day 5, which charges a Day 2 fee, so the test leaves fees out of its Day 2 balance check.
 - **Test bug fixed:** feeding events through Day 4 already closes Days 1–3, so the test closes only Day 4 explicitly.
+
+**10:30 — Engine, part 5: interest accruals and back-valued adjustments.**
+
+- Interest is not money in the account until it is capitalized, so accruals go in a **separate append-only interest journal**, not the ledger.
+- **At each close:** for every past day, recompute that day's interest on its restated closing balance, and record any difference as an ADJUSTMENT dated today. Then record today's ACCRUAL, even when it is zero, so every day shows one.
+- **Rate as an exact fraction:** 0.04% = 4 / 10000, applied with `divRoundHalfUp` to positive closing balances only.
+- **Results match the hand calculation:**
+  - Days 1–4 accrue 0.10, 0.10, 0.26, 0.19 (0.186 rounded).
+  - Day 5's close, after E7: adjustments −0.10, −0.26, −0.19 (−0.55; Day 3 is 5.00, which earns 0.002 → 0.00), and Day 5 accrues 0.
+  - Day 6's close, after E9: adjustments +0.10, +0.26, +0.19, +0.19 (+0.74; Day 5 is restated to 465.00), and Day 6 accrues 0.19.
+  - **Total 1.03 AED.**
+- A test pins the trap: adding up only the per-day accruals, without adjustments, gives 0.84.

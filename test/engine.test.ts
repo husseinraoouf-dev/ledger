@@ -10,6 +10,7 @@ const config: EngineConfig = {
     { id: 'ACC-002', currency: 'BHD' },
   ],
   overdraftFee: { AED: 2_500 },
+  dailyInterest: { numerator: 4, denominator: 10_000 },
   lastDay: 6,
 };
 
@@ -366,6 +367,73 @@ describe('Engine: overdraft fees', () => {
       expect(day1.errors).toMatchObject([
         { _tag: 'OverdraftFeeNotConfigured', account: 'ACC-002', currency: 'BHD', valueDay: 1 },
       ]);
+    }),
+  );
+});
+
+const interestSummary = (
+  records: ReadonlyArray<{ kind: string; forDay: number; amount: number }>,
+) => records.map((r) => [r.kind, r.forDay, r.amount]);
+
+describe('Engine: interest accruals', () => {
+  it.effect('accrues 0.04% a day on positive closing balances, rounded half-up', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8.slice(0, 6)) yield* Effect.result(engine.submit(e));
+      engine.closeDay(); // Day 4
+      expect(engine.reports.map((r) => interestSummary(r.accounts[0]?.interest ?? []))).toEqual([
+        [['ACCRUAL', 1, 10]], // 250.00 -> 0.10
+        [['ACCRUAL', 2, 10]], // 250.00 -> 0.10 (the Auth-A hold doesn't touch the ledger)
+        [['ACCRUAL', 3, 26]], // 650.00 -> 0.26
+        [['ACCRUAL', 4, 19]], // 465.00 -> 0.186 -> 0.19
+      ]);
+    }),
+  );
+
+  it.effect('E7 makes Days 2-4 earn less: Day 5 records adjustments totalling -0.55', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8) yield* Effect.result(engine.submit(e));
+      const day5 = engine.closeDay();
+      expect(interestSummary(day5.accounts[0]?.interest ?? [])).toEqual([
+        ['ADJUSTMENT', 2, -10], // -395.00 -> 0
+        ['ADJUSTMENT', 3, -26], //    5.00 -> 0.002 -> 0.00
+        ['ADJUSTMENT', 4, -19], // -205.00 -> 0
+        ['ACCRUAL', 5, 0], //      -230.00 -> 0
+      ]);
+    }),
+  );
+
+  it.effect('E9 restores them: Day 6 records adjustments totalling +0.74, then 0.19', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8) yield* Effect.result(engine.submit(e));
+      yield* engine.submit(reverse('E9', 6, 'E7', 2));
+      const day6 = engine.closeDay();
+      expect(interestSummary(day6.accounts[0]?.interest ?? [])).toEqual([
+        ['ADJUSTMENT', 2, 10],
+        ['ADJUSTMENT', 3, 26],
+        ['ADJUSTMENT', 4, 19],
+        ['ADJUSTMENT', 5, 19], // Day 5 restated to 465.00
+        ['ACCRUAL', 6, 19],
+      ]);
+      const total = engine.interest
+        .filter((r) => r.account === 'ACC-001')
+        .reduce((sum, r) => sum + r.amount, 0);
+      expect(total).toBe(103); // 1.03 AED
+    }),
+  );
+
+  it.effect('without adjustments the total would be 0.84: the trap they avoid', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const e of throughE8) yield* Effect.result(engine.submit(e));
+      yield* engine.submit(reverse('E9', 6, 'E7', 2));
+      engine.closeDay();
+      const accrualsOnly = engine.interest
+        .filter((r) => r.account === 'ACC-001' && r.kind === 'ACCRUAL')
+        .reduce((sum, r) => sum + r.amount, 0);
+      expect(accrualsOnly).toBe(84); // 0.10 + 0.10 + 0.26 + 0.19 + 0 + 0.19
     }),
   );
 });

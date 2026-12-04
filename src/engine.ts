@@ -11,6 +11,11 @@
 //   missing fee, or reverse a fee that is no longer warranted, as a new entry
 //   booked today and value-dated to that day. Walking in order matters: a fee
 //   lowers the balance of every later day.
+//
+//   Interest. For each past day, recompute the accrual on the restated closing
+//   balance and record the difference as an adjustment. Then record today's
+//   accrual. Accruals live in their own append-only journal; they are not
+//   money in the account until capitalized.
 
 import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
@@ -26,16 +31,34 @@ import {
 } from './errors.ts';
 import type { Event } from './events.ts';
 import { type Account, type AccountId, type Day, type Entry, FIRST_DAY, Ledger } from './ledger.ts';
-import { type Currency, type InvalidAmount, type Minor, parse, split } from './money.ts';
+import {
+  type Currency,
+  divRoundHalfUp,
+  type InvalidAmount,
+  type Minor,
+  parse,
+  split,
+} from './money.ts';
 
 export interface EngineConfig {
   readonly accounts: ReadonlyArray<Account>;
   /** Overdraft fee per currency. A currency without one can't be charged (see errors.ts). */
   readonly overdraftFee: Readonly<Partial<Record<Currency, Minor>>>;
+  /** Daily interest rate as an exact fraction: 0.04% = 4 / 10000. */
+  readonly dailyInterest: { readonly numerator: number; readonly denominator: number };
   readonly lastDay: Day;
 }
 
 export type EngineError = LedgerError | InvalidAmount;
+
+export interface InterestRecord {
+  readonly account: AccountId;
+  readonly kind: 'ACCRUAL' | 'ADJUSTMENT';
+  /** The value day the interest was earned on. */
+  readonly forDay: Day;
+  readonly bookingDay: Day;
+  readonly amount: Minor;
+}
 
 export type EventStatus = 'BOOKED' | 'APPROVED' | 'DECLINED' | 'SETTLED' | 'REVERSED' | 'REJECTED';
 
@@ -58,6 +81,8 @@ export interface AccountDayReport {
   readonly available: Minor;
   /** FEE and FEE_REVERSAL entries booked during this day's close. */
   readonly fees: ReadonlyArray<Entry>;
+  /** Interest accruals and adjustments recorded during this day's close. */
+  readonly interest: ReadonlyArray<InterestRecord>;
 }
 
 export interface DayReport {
@@ -73,6 +98,7 @@ const isFeeKind = (e: Entry): boolean => e.kind === 'FEE' || e.kind === 'FEE_REV
 export class Engine {
   readonly ledger = new Ledger();
   readonly authorizations = new AuthorizationBook();
+  readonly #interest: InterestRecord[] = [];
   readonly #config: EngineConfig;
   readonly #accounts: ReadonlyMap<AccountId, Account>;
   readonly #reports: DayReport[] = [];
@@ -92,6 +118,10 @@ export class Engine {
 
   get closed(): boolean {
     return this.#closed;
+  }
+
+  get interest(): ReadonlyArray<InterestRecord> {
+    return this.#interest;
   }
 
   get reports(): ReadonlyArray<DayReport> {
@@ -319,9 +349,10 @@ export class Engine {
 
   #closeAccount(account: Account, today: Day): AccountDayReport {
     const fees = this.#assessFees(account, today);
+    const interest = this.#accrueInterest(account, today);
     const closing = this.ledger.balance(account.id, { valueDay: today });
     const activeHolds = this.authorizations.activeHolds(account.id);
-    return { account, closing, activeHolds, available: closing - activeHolds, fees };
+    return { account, closing, activeHolds, available: closing - activeHolds, fees, interest };
   }
 
   #assessFees(account: Account, today: Day): Entry[] {
@@ -373,5 +404,50 @@ export class Engine {
       }
     }
     return booked;
+  }
+
+  /** Interest owed for one value day on its current (restated) closing balance. Positive balances only. */
+  dailyInterest(account: AccountId, valueDay: Day): Minor {
+    const closing = this.ledger.balance(account, { valueDay });
+    if (closing <= 0) return 0;
+    const { numerator, denominator } = this.#config.dailyInterest;
+    return divRoundHalfUp(closing * numerator, denominator);
+  }
+
+  #interestRecordedFor(account: AccountId, forDay: Day): Minor {
+    return this.#interest
+      .filter((r) => r.account === account && r.forDay === forDay)
+      .reduce((sum, r) => sum + r.amount, 0);
+  }
+
+  #accrueInterest(account: Account, today: Day): InterestRecord[] {
+    const recorded: InterestRecord[] = [];
+    const record = (r: InterestRecord): void => {
+      const frozen = Object.freeze(r);
+      this.#interest.push(frozen);
+      recorded.push(frozen);
+    };
+    // Past days first: a back-valued entry may have changed what they earned.
+    for (let d = FIRST_DAY; d < today; d++) {
+      const delta = this.dailyInterest(account.id, d) - this.#interestRecordedFor(account.id, d);
+      if (delta !== 0) {
+        record({
+          account: account.id,
+          kind: 'ADJUSTMENT',
+          forDay: d,
+          bookingDay: today,
+          amount: delta,
+        });
+      }
+    }
+    // Today's accrual is recorded even when zero, so every day shows one.
+    record({
+      account: account.id,
+      kind: 'ACCRUAL',
+      forDay: today,
+      bookingDay: today,
+      amount: this.dailyInterest(account.id, today),
+    });
+    return recorded;
   }
 }
