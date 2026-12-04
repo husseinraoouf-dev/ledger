@@ -369,3 +369,18 @@ The horizon's other job, bounding the work at each close, moves to the next comm
   | 90 days | 1,496 ms | 1,401 ms |
 
   Run time is now linear in events (about 15.5 µs per event at 6 days and at 90). The gain is small here because the synthetic stream back-values 5% of events, so most accounts are touched every day, and the checkpoints had already made each re-checked day cheap. What changed is the shape: an account with no back-valued entry now costs one day per close, not its whole history.
+
+**21:00 — Docs for the back-value limit and the delta-based close.** Research into how cores handle back-valued entries, now in the docs with sources:
+
+- **Temenos T24** keeps value-dated balances in `ACCT.ACTIVITY`, updated at end of day from today's entries only.
+- **Finacle and Oracle FLEXCUBE** recalculate interest from a back-value date when a back-valued entry arrives. Interest for a period already paid is posted in the current period, never back into the paid one.
+- **FLEXCUBE's "Back Value Days"** limit offers Error / Override / Ignore.
+- **No core I found moves an entry's value date,** and none automatically re-charges or refunds past days' overdraft fees.
+
+Doc changes:
+
+- **NUMBERS:** the horizon section is replaced by the back-value limit (0 days, 'override', and why 0 and not more).
+- **AMBIGUITIES 37** rewritten: moving the value date (built, then removed) vs a limit with an action (chosen). It also covers what cores do about the work (deltas, recalculate only on back-valued entries), where they really lock the past (the last interest payout), and where this engine deliberately differs (past fees are reassessed, because the spec's fee rule is about each day's closing balance).
+- **AMBIGUITIES 38:** the mode names updated.
+- **README:** control report row updated.
+- **REJECTED:** "a back-value horizon that moved value dates", with the 0.78 vs 1.03 cost and the sources that led to dropping it.

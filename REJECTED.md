@@ -115,6 +115,17 @@ The plan was to fix the random seed so every run tests the same cases. Dropped o
 
 The first version read the available balance before submitting the event. But submitting can first close days, and closing books fees, so it compared against the wrong number. Rewritten to close those days explicitly, then check the approval rule against the available balance at the moment of decision.
 
+### A back-value horizon that moved value dates
+
+To bound the work at each close, I added a horizon: value days older than N days were "locked", and an entry dated into a locked day was booked on the first open day instead. It worked, and the replay was unchanged at N = 4. But at N = 2 it showed its cost: E9 could no longer undo E7 on Day 3, so Day 3 stayed at 30.00 and the customer got 0.78 of interest instead of 1.03, with nothing on record saying why.
+
+I then checked what real cores do, and dropped it:
+
+- **They never move the value date.** Oracle FLEXCUBE has a "Back Value Days" limit, and beyond it the bank chooses to block the entry, post it with a logged override, or not check ([Branch Parameters](https://docs.oracle.com/cd/E94300_01/html/CS/CS02_D.htm)).
+- **They bound the work differently.** Value-dated balances are kept as deltas, and only back-valued entries trigger recalculation from their value date (Temenos T24 `ACCT.ACTIVITY`; [Finacle](https://img1.wsimg.com/blobby/go/66699ca7-1f87-4fc2-be65-53fdcc50073b/downloads/Finacle%20Handbook.pdf?ver=1681541245834); [FLEXCUBE interest](https://docs.oracle.com/cd/G27840_01/RHTML/Int_Chargs/Responsive%20HTML5/Int_Chargs/IC09_Int_Apli/IC09_Int_Apli.htm)).
+
+So the limit became part of the back-valuation control (error / override / ignore), and the close now re-checks only from the earliest value day touched since the last close. See [AMBIGUITIES.md](AMBIGUITIES.md) item 37.
+
 ### A wrong number in the hand calculation
 
 Not an approach, but a correction worth recording. The hand calculation had Auth-B deciding against −205.00, as if Day 2's and Day 4's fees were already booked. Fees are booked at close, after E8, so the real figure is −155.00. The decision (declined) is the same. Found when the engine disagreed with the notes.

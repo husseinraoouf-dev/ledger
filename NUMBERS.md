@@ -76,23 +76,13 @@ The rules require the "rounded daily accruals" to sum exactly to the capitalized
 | Round once at the end                                   | 1.02                                               |
 | **Sum of rounded daily accruals (what is capitalized)** | 0.10 + 0.10 + 0.26 + 0.19 + 0.19 + 0.19 = **1.03** |
 
-### Back-value horizon: 4 days → `backValueHorizon: 4` (`src/stream.ts`)
+### Back-value limit: `backValueDays: 0`, `beyondLimit: 'override'` (`src/stream.ts`)
 
-How far back an entry may be value-dated. Older value days are locked: an entry asking for one is booked on the earliest open day instead, and the day it asked for is kept on the entry (`requestedValueDay`) and printed.
+Modelled on Oracle FLEXCUBE's "Back Value Days" branch parameter: how many calendar days back an entry may be value-dated as normal, and what happens beyond that. Error blocks the entry; Override posts it and logs the override; Ignore doesn't check ([FLEXCUBE Branch Parameters](https://docs.oracle.com/cd/E94300_01/html/CS/CS02_D.htm), [Data Entry guide](https://docs.oracle.com/cd/G41973_01/PDF/Core/DE.pdf)). Here a second approval (maker-checker) lets an entry through beyond the limit in any mode.
 
-- **Why 4:** the stream itself value-dates E9 four days back (booked Day 6, value Day 2). 4 is the smallest horizon that leaves every event where the stream puts it, and 4 or more gives byte-identical replay output.
-- **Why not half (2)?** It changes the result, and the way it changes is the point of the setting:
-  - On Day 5, Days 1–2 are locked, so E7 (value Day 2) is booked on Day 3. Day 3 drops to 30.00 and Day 4 to −180.00, so only one fee is charged at Day 5's close (value Day 4), not three.
-  - On Day 6, Days 1–3 are locked, so E9 can only reverse E7 from Day 4. **Day 3 stays at 30.00 for good.** It earns 0.01 instead of 0.26, and ACC-001 capitalizes 0.78 instead of 1.03.
-  - So a horizon trades the customer's exact outcome for a bounded close. The 0.25 lost on Day 3 is exactly what a production bank would have to compensate by hand. That is why the back-valuation control (maker-checker, exception report) goes with it.
-- **3** also changes the output (E9 at four days back would be moved). **5 or more** changes nothing in a six-day window.
-- **In production** the horizon would follow the accounting calendar (for example "the current and previous month are open"), not a day count. The mechanism is the same.
-- **Measured** (`pnpm scale`, 100 accounts, 90 days): 1,496 ms without a horizon, 1,124 ms with a 3-day horizon. The checkpoints had already made each re-checked day cheap. What the horizon adds is a fixed cost per close (at most N + 1 days re-checked, however long the history), and a hard edge on what history can change.
-
-### Back-valuation control: `approvalBeyondDays: 0`, `mode: 'report'`
-
-- **0 days:** every entry value-dated before its booking day needs a second approval. Half of 0 is still 0, so the real question is "why not 1 or more?". In this stream E10 is one day back and E7 three. Any threshold below 1 catches all three, and 1 would let E10 through. A bank would set this per source: card-scheme presentments are routinely a day or two behind and would be exempt, while manual postings would not.
-- **'report', not 'enforce':** the stream's events carry no approvals. Enforcing would reject E7, E9 and E10, which changes every number the spec asks about. So the replay books them and flags them (`NO SECOND APPROVAL`). Unit tests cover 'enforce'.
+- **0 days:** every entry value-dated before its booking day is beyond the limit and needs a second approval. Half of 0 is still 0, so the real question is "why not 1 or more?". In this stream E10 is one day back, E7 three and E9 four. Any limit below 1 catches all three; 1 would let E10 through. A bank sets this per channel and per direction (FLEXCUBE funds transfers have separate debit and credit limits). Card-scheme presentments, which are routinely a day or two behind, would get a higher limit than manual postings.
+- **'override', not 'error':** the stream's events carry no approvals. 'error' would reject E7, E9 and E10, which changes every number the spec asks about. So the replay posts them and flags each one (`beyond limit: OVERRIDE, NO SECOND APPROVAL`) on its day's control report. Unit tests cover 'error' and 'ignore'.
+- **The value date is never moved.** An earlier version moved entries dated past a "horizon" to the first open day. It was dropped because no core system I found does that; see [REJECTED.md](REJECTED.md).
 
 ### No opening-balance entries
 

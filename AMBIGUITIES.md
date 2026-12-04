@@ -275,24 +275,24 @@ The random streams generate this case. Every property still held, because fees a
 
 ## Added with the scale work
 
-### 37. An entry value-dated into a locked period
+### 37. How far back an entry may be value-dated, and what happens beyond that
 
-The spec has no locked periods: any day in the window can be restated. A real ledger can't keep every past day open, so the engine has a back-value horizon (4 days for the spec's stream; see NUMBERS.md). That raises the question of what happens to an entry whose value day is older.
+The spec puts no limit on back-valuation: any day in the window can be restated. A real bank does limit it.
 
-- **Reading A, reject it:** the entry never posts. The money is real (a booked debit already happened), so dropping it loses it.
-- **Reading B, book it today:** the entry counts from today, with a note of the requested day. But an entry dated one day past the horizon would then lose more of its effect than one dated exactly at it.
-- **Reading C, book it on the earliest open day:** the entry counts from the first day that can still change, and `requestedValueDay` records the day it asked for.
-- **Chosen: C.** It keeps as much of the economic effect as the lock allows, and it treats an entry the same however far past the horizon it is.
-- **Consequence:** locked days never change. A property test checks this on random streams with horizons from 0 to 4: once a day locks, its closing balance never moves again. The difference between the requested and the booked value day is what the back-valuation control reports, and what operations would compensate by hand.
-- **In this stream** nothing is moved: the horizon is 4 and the oldest value day asked for is four days back (E9).
+- **Reading A, move the value date:** an entry dated too far back is booked on the earliest allowed day instead. _Built first and then removed._ No core system I found does this, and it quietly changes the economics. With a 2-day limit, E9 could no longer undo E7 on Day 3, and the customer lost 0.25 of interest with nothing on record saying why.
+- **Reading B, a limit with an action:** the entry keeps its value date. Beyond the limit it needs a second approval, and without one the bank's chosen action applies: block it, post it with a logged override, or don't check. This is Oracle FLEXCUBE's "Back Value Days" with Error / Override / Ignore.
+- **Chosen: B.** See [NUMBERS.md](NUMBERS.md) for the limit used here (0 days, 'override').
+- **What a real core does about the work this creates.** It doesn't re-walk history at each close. Value-dated balances are kept as deltas: T24's `ACCT.ACTIVITY` holds balances by value date, and the end-of-day job applies only today's entries to it. Interest is recalculated from a back-value date only when a back-valued entry arrives. This engine does the same: checkpoints per value day, and a close that re-checks only from the earliest value day touched since the last one.
+- **Where real cores do lock the past:** at the last interest payout or capitalization. Recomputed interest for a period already paid is not booked back into that period; it is posted in the current period as an adjustment (Finacle dates it at the last interest run date; FLEXCUBE posts it as a consolidated amount on the normal liquidation date). The window here has a single capitalization, at the end, so every adjustment already lands in the open period.
+- **Where this engine differs from them, and why:** the cores I found don't automatically re-charge or refund _past days'_ overdraft fees. Fees are charged in the nightly batch on that day's balance, and corrections go through operations or disputes. This engine reassesses past fees because the spec's fee rule is about each day's closing balance, which back-valued entries change (items 3 and 6).
 
 ### 38. The back-valuation control on a stream with no approvals
 
 A back-valued entry needs a second approval (maker-checker). The spec's events carry no approver, so:
 
-- **'enforce'** would reject E7, E9 and E10 as `BackValueNotApproved`, and nothing the spec asks about would happen.
-- **Chosen: 'report'** for the replay. The entries are booked as the spec intends, and each one is flagged on its day's control report as `NO SECOND APPROVAL`. 'enforce' is unit-tested.
-- **What counts as back-valued:** any entry whose requested value day is before its booking day. That includes E10: it is late, so it is booked on Day 6 with value Day 5. Authorizations are excluded; they post no entries.
+- **'error'** would reject E7, E9 and E10 as `BackValueBeyondLimit`, and nothing the spec asks about would happen.
+- **Chosen: 'override'** for the replay. The entries are posted as the spec intends, and each one is flagged on its day's control report (`beyond limit: OVERRIDE, NO SECOND APPROVAL`). 'error' and 'ignore' are unit-tested.
+- **What counts as back-valued:** any entry whose value day is before its booking day. That includes E10: it is late, so it is booked on Day 6 with value Day 5. Authorizations are excluded; they post no entries.
 
 ### 39. "Decisions this entry would have flipped": how far to recompute
 
