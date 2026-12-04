@@ -53,6 +53,13 @@ export interface EngineConfig {
   /** Daily interest rate as an exact fraction: 0.04% = 4 / 10000. */
   readonly dailyInterest: { readonly numerator: number; readonly denominator: number };
   readonly lastDay: Day;
+  /**
+   * How many days back an entry may be value-dated. Older value days are a
+   * locked period: an entry asking for one is booked on the earliest open day
+   * instead, with the day it asked for kept on the entry. Locked days never
+   * change, so each close only re-checks the open days. Unset: nothing locks.
+   */
+  readonly backValueHorizon?: number;
 }
 
 export type EngineError = LedgerError | InvalidAmount;
@@ -207,6 +214,20 @@ export class Engine {
     return Effect.succeed(account);
   }
 
+  /** Earliest value day still open for entries booked on `today`. */
+  firstOpenDay(today: Day = this.#day): Day {
+    const horizon = this.#config.backValueHorizon;
+    return horizon === undefined ? FIRST_DAY : Math.max(FIRST_DAY, today - horizon);
+  }
+
+  /** The value day an event's entries are booked with, moved out of a locked period if needed. */
+  #valueDating(event: Event): { valueDay: Day; requestedValueDay?: Day } {
+    const open = this.firstOpenDay();
+    return event.valueDay >= open
+      ? { valueDay: event.valueDay }
+      : { valueDay: open, requestedValueDay: event.valueDay };
+  }
+
   #apply(event: Event): Effect.Effect<Applied, EngineError> {
     const bookingDay = this.#day;
     if (event.valueDay > bookingDay) {
@@ -246,7 +267,7 @@ export class Engine {
           kind,
           amount: sign * part,
           bookingDay: this.#day,
-          valueDay: event.valueDay,
+          ...this.#valueDating(event),
           source: event.id,
         }),
       );
@@ -286,7 +307,7 @@ export class Engine {
         kind: 'SETTLEMENT',
         amount: -amount,
         bookingDay: this.#day,
-        valueDay: event.valueDay,
+        ...this.#valueDating(event),
         source: event.id,
       });
       this.authorizations.recordSettlement(event.authId, amount, this.#day);
@@ -317,11 +338,12 @@ export class Engine {
       }
       // A reversal can't count before the entry it undoes: on the days in between
       // it would be a credit (or debit) with nothing to cancel.
-      if (event.valueDay < target.valueDay) {
+      const dating = this.#valueDating(event);
+      if (dating.valueDay < target.valueDay) {
         return yield* Effect.fail(
           new ReversalTargetInvalid({
             target: event.target,
-            reason: `value Day ${event.valueDay} is before the target's value Day ${target.valueDay}`,
+            reason: `value Day ${dating.valueDay} is before the target's value Day ${target.valueDay}`,
           }),
         );
       }
@@ -335,7 +357,7 @@ export class Engine {
         kind: 'REVERSAL',
         amount: -target.amount,
         bookingDay: this.#day,
-        valueDay: event.valueDay,
+        ...dating,
         source: event.id,
         reverses: target.id,
       });
@@ -372,7 +394,9 @@ export class Engine {
     //    balance including the interest credit. A fee on a negative day can't
     //    change any interest (that day earns 0 either way), so nothing loops.
     // Before the last day nothing posts after step 1, so the order is the same.
-    const fees = this.#assessFees(account, today, FIRST_DAY, today - 1);
+    // Only open days are re-checked: nothing can land in a locked one.
+    const open = this.firstOpenDay(today);
+    const fees = this.#assessFees(account, today, open, today - 1);
     const interest = this.#accrueInterest(account, today);
     const capitalized =
       today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
@@ -477,7 +501,7 @@ export class Engine {
       recorded.push(frozen);
     };
     // Past days first: a back-valued entry may have changed what they earned.
-    for (let d = FIRST_DAY; d < today; d++) {
+    for (let d = this.firstOpenDay(today); d < today; d++) {
       const delta = this.dailyInterest(account.id, d) - this.#interestRecordedFor(account.id, d);
       if (delta !== 0) {
         record({
@@ -529,7 +553,8 @@ export class Engine {
       this.#reported.set(account, reported);
     }
     const restated: Restatement[] = [];
-    for (let d = FIRST_DAY; d <= today; d++) {
+    // Locked days can't have changed since they were last reported.
+    for (let d = this.firstOpenDay(today); d <= today; d++) {
       const after = this.ledger.balance(account, { valueDay: d });
       const before = reported.get(d);
       if (before !== undefined && before !== after) restated.push({ valueDay: d, before, after });

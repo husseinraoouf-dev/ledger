@@ -50,6 +50,8 @@ export interface Entry {
   readonly source: string;
   /** For REVERSAL and FEE_REVERSAL: the id of the entry being undone. */
   readonly reverses?: string;
+  /** Set when the event asked for a value day in a locked period: the day it asked for. */
+  readonly requestedValueDay?: Day;
 }
 
 export interface BalanceQuery {

@@ -598,3 +598,43 @@ describe('Engine: restatements', () => {
     }),
   );
 });
+
+describe('Engine: back-value horizon', () => {
+  const locking: EngineConfig = { ...config, backValueHorizon: 2 };
+
+  it.effect('an entry dated into a locked period is booked on the first open day', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(locking);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      // On Day 5 with a 2-day horizon, Days 1-2 are locked; Day 3 is the first open day.
+      const outcome = yield* engine.submit(debit('D1', 5, '40.00', 1));
+      expect(engine.firstOpenDay()).toBe(3);
+      expect(outcome.entries[0]).toMatchObject({ valueDay: 3, requestedValueDay: 1 });
+      // Locked days keep their balance; the debit counts from Day 3.
+      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(10_000);
+      expect(engine.ledger.balance('ACC-001', { valueDay: 3 })).toBe(6_000);
+    }),
+  );
+
+  it.effect('within the horizon nothing moves, and no requested day is recorded', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(locking);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      const outcome = yield* engine.submit(debit('D1', 5, '40.00', 3));
+      expect(outcome.entries[0]?.valueDay).toBe(3);
+      expect(outcome.entries[0]?.requestedValueDay).toBeUndefined();
+    }),
+  );
+
+  it.effect('a reversal into a locked period undoes the entry only from the first open day', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(locking);
+      yield* engine.submit(credit('C1', 1, '1000.00'));
+      yield* engine.submit(debit('D1', 3, '100.00', 2));
+      // Day 5: Day 2 is locked, so the reversal lands on Day 3. Day 2 keeps the debit.
+      yield* engine.submit(reverse('R1', 5, 'D1', 2));
+      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(90_000);
+      expect(engine.ledger.balance('ACC-001', { valueDay: 3 })).toBe(100_000);
+    }),
+  );
+});

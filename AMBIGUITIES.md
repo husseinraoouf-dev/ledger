@@ -270,3 +270,18 @@ The random streams generate this case. Every property still held, because fees a
 - **Now refused** with `ReversalTargetInvalid` ("value Day 2 is before the target's value Day 3"). Nothing is posted.
 - **The same or a later value day is still allowed.** A reversal value-dated to the day it is processed is a real practice: the original stands until then.
 - **In this stream** E9 has the same value day as E7 (Day 2), so nothing changes. A unit test pins both sides.
+
+---
+
+## Added with the scale work
+
+### 37. An entry value-dated into a locked period
+
+The spec has no locked periods: any day in the window can be restated. A real ledger can't keep every past day open, so the engine has a back-value horizon (4 days for the spec's stream; see NUMBERS.md). That raises the question of what happens to an entry whose value day is older.
+
+- **Reading A, reject it:** the entry never posts. The money is real (a booked debit already happened), so dropping it loses it.
+- **Reading B, book it today:** the entry counts from today, with a note of the requested day. But an entry dated one day past the horizon would then lose more of its effect than one dated exactly at it.
+- **Reading C, book it on the earliest open day:** the entry counts from the first day that can still change, and `requestedValueDay` records the day it asked for.
+- **Chosen: C.** It keeps as much of the economic effect as the lock allows, and it treats an entry the same however far past the horizon it is.
+- **Consequence:** locked days never change. A property test checks this on random streams with horizons from 0 to 4: once a day locks, its closing balance never moves again. The difference between the requested and the booked value day is what the back-valuation control reports, and what operations would compensate by hand.
+- **In this stream** nothing is moved: the horizon is 4 and the oldest value day asked for is four days back (E9).

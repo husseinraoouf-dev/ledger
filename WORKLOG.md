@@ -303,3 +303,15 @@ The steps come from a Schema through Effect's `Arbitrary`, so a failure shrinks 
   Window length now scales about linearly: 30 → 90 days costs 3.3×.
 
 - **Trade-off:** a back-valued entry now costs O(days after its value day) to append, instead of O(1). That is the right way round, because reads (every close, every authorization) far outnumber back-valued writes. It is also why an unbounded back-value range is a cost, not just a risk: the horizon comes next.
+
+**19:20 — Back-value horizon (locked periods).** New optional `backValueHorizon` in the engine config. Value days older than `today − horizon` are locked. An entry asking for one is booked on the earliest open day, with `requestedValueDay` kept on the entry and printed (`value Day X is locked: booked value Day Y`). Each close now re-checks only the open days for fees, interest adjustments and restatements. The capitalization check still covers the whole window.
+
+- **Spec's config: 4.** E9 is value-dated four days back, so 4 is the smallest horizon that keeps the replay identical. Ran 5, 4, 3 and 2: 5 and 4 are byte-identical, 3 and 2 differ.
+- **The "half" case (2) is in NUMBERS.md.** E7 lands on Day 3. Then E9 can only reverse from Day 4, so Day 3 stays at 30.00 forever, and the customer gets 0.78 interest instead of 1.03. That 0.25 is what a horizon pushes onto manual compensation. It is not a bug: it is what "locked" means.
+- **Tests:**
+  - three unit tests: an entry moved to the first open day; nothing moved within the horizon; a reversal into a locked period undoes only from the first open day;
+  - one property: a day never changes once it locks, on random streams with horizons 0–4.
+  - The property was mutation-checked by disabling the move: it fails, shrunk to a 0.01 debit landing on locked Day 1.
+  - 83 tests.
+- **Benchmark:** added the window cases with a 3-day horizon. At 90 days: 1,496 → 1,124 ms. A modest gain, because the checkpoints already made each re-checked day cheap. What the horizon really buys is a cost per close that stays fixed however long the history grows, and a hard edge on what can be restated.
+- AMBIGUITIES item 37: reject, book today, or book on the first open day (chosen).

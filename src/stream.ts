@@ -14,6 +14,9 @@ export const config: EngineConfig = {
   overdraftFee: { AED: 2_500 }, // AED 25.00
   dailyInterest: { numerator: 4, denominator: 10_000 }, // 0.04% per day
   lastDay: 6,
+  // The stream itself value-dates E9 four days back (Day 6 -> Day 2), so 4 is the
+  // smallest horizon that leaves every event where the stream puts it. See NUMBERS.md.
+  backValueHorizon: 4,
 };
 
 export const events: ReadonlyArray<Event> = [

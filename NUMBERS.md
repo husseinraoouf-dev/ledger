@@ -76,6 +76,19 @@ The rules require the "rounded daily accruals" to sum exactly to the capitalized
 | Round once at the end                                   | 1.02                                               |
 | **Sum of rounded daily accruals (what is capitalized)** | 0.10 + 0.10 + 0.26 + 0.19 + 0.19 + 0.19 = **1.03** |
 
+### Back-value horizon: 4 days → `backValueHorizon: 4` (`src/stream.ts`)
+
+How far back an entry may be value-dated. Older value days are locked: an entry asking for one is booked on the earliest open day instead, and the day it asked for is kept on the entry (`requestedValueDay`) and printed.
+
+- **Why 4:** the stream itself value-dates E9 four days back (booked Day 6, value Day 2). 4 is the smallest horizon that leaves every event where the stream puts it, and 4 or more gives byte-identical replay output.
+- **Why not half (2)?** It changes the result, and the way it changes is the point of the setting:
+  - On Day 5, Days 1–2 are locked, so E7 (value Day 2) is booked on Day 3. Day 3 drops to 30.00 and Day 4 to −180.00, so only one fee is charged at Day 5's close (value Day 4), not three.
+  - On Day 6, Days 1–3 are locked, so E9 can only reverse E7 from Day 4. **Day 3 stays at 30.00 for good.** It earns 0.01 instead of 0.26, and ACC-001 capitalizes 0.78 instead of 1.03.
+  - So a horizon trades the customer's exact outcome for a bounded close. The 0.25 lost on Day 3 is exactly what a production bank would have to compensate by hand. That is why the back-valuation control (maker-checker, exception report) goes with it.
+- **3** also changes the output (E9 at four days back would be moved). **5 or more** changes nothing in a six-day window.
+- **In production** the horizon would follow the accounting calendar (for example "the current and previous month are open"), not a day count. The mechanism is the same.
+- **Measured** (`pnpm scale`, 100 accounts, 90 days): 1,496 ms without a horizon, 1,124 ms with a 3-day horizon. The checkpoints had already made each re-checked day cheap. What the horizon adds is a fixed cost per close (at most N + 1 days re-checked, however long the history), and a hard edge on what history can change.
+
 ### No opening-balance entries
 
 Both accounts open at 0.00 / 0.000, so there is nothing to post. A non-zero opening balance would be an ordinary CREDIT or DEBIT value-dated Day 1.

@@ -18,11 +18,16 @@ function describeEvent(outcome: EventOutcome, currencyOf: (id: string) => Curren
         ? `${event._tag.toUpperCase()} ${event.authId} ${event.currency} ${event.amount}`
         : `${event._tag.toUpperCase()} ${event.currency} ${event.amount}`;
   const late = outcome.late ? `  (late: listed for Day ${event.day})` : '';
+  const moved = outcome.entries.find((e) => e.requestedValueDay !== undefined);
+  const locked =
+    moved === undefined
+      ? ''
+      : `  (value Day ${moved.requestedValueDay} is locked: booked value Day ${moved.valueDay})`;
   const parts =
     outcome.entries.length > 1
       ? `  as ${outcome.entries.map((e) => format(e.amount, currencyOf(e.account))).join(' + ')}`
       : '';
-  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}`;
+  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}${locked}`;
 }
 
 export function describeError(error: EngineError): string {

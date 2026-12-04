@@ -4,6 +4,7 @@
 // Streams are synthetic and deterministic (fixed PRNG seed), so runs compare.
 // Each account gets `perDay` events a day: mostly credits and debits, some
 // authorizations and settlements, and 5% back-valued up to 3 days.
+// The last group repeats the window cases with a 3-day back-value horizon.
 
 import { Effect } from 'effect';
 import { Engine, type EngineConfig } from './engine.ts';
@@ -25,6 +26,7 @@ function stream(
   accounts: number,
   perDay: number,
   days: number,
+  horizon?: number,
 ): { config: EngineConfig; events: Event[] } {
   const random = prng(42);
   const ids = Array.from({ length: accounts }, (_, i) => `ACC-${String(i + 1).padStart(6, '0')}`);
@@ -53,13 +55,14 @@ function stream(
       overdraftFee: { AED: 2_500 },
       dailyInterest: { numerator: 4, denominator: 10_000 },
       lastDay: days,
+      ...(horizon === undefined ? {} : { backValueHorizon: horizon }),
     },
     events,
   };
 }
 
-function time(accounts: number, perDay: number, days: number): void {
-  const { config, events } = stream(accounts, perDay, days);
+function time(accounts: number, perDay: number, days: number, horizon?: number): void {
+  const { config, events } = stream(accounts, perDay, days, horizon);
   const engine = new Engine(config);
   const start = performance.now();
   Effect.runSync(engine.run(events));
@@ -70,6 +73,7 @@ function time(accounts: number, perDay: number, days: number): void {
     `${String(days).padStart(3)} days`,
     `${String(events.length).padStart(7)} events`,
     `${ms.toFixed(0).padStart(7)} ms`,
+    horizon === undefined ? 'no horizon' : `horizon ${horizon} days`,
   ];
   process.stdout.write(`${cols.join('  ')}\n`);
 }
@@ -80,3 +84,6 @@ process.stdout.write('Volume (events), 6-day window:\n');
 for (const accounts of quick ? [10, 100] : [10, 100, 1_000]) time(accounts, 10, 6);
 process.stdout.write('Window length, 100 accounts x 10 events a day:\n');
 for (const days of quick ? [6, 30] : [6, 30, 90]) time(100, 10, days);
+// The stream back-values at most 3 days, so a 3-day horizon locks nothing it uses.
+process.stdout.write('Window length with a 3-day back-value horizon:\n');
+for (const days of quick ? [6, 30] : [6, 30, 90]) time(100, 10, days, 3);
