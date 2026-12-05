@@ -726,6 +726,21 @@ describe('Engine: back-valuation control', () => {
       }),
   );
 
+  it.effect('a decision made after the back-valued entry, the same day, is not on its report', () =>
+    Effect.gen(function* () {
+      const engine = new Engine({
+        ...config,
+        backValueControl: { backValueDays: 0, beyondLimit: 'override' },
+      });
+      yield* engine.submit(credit('C1', 3, '1000.00'));
+      yield* engine.submit(debit('D1', 3, '300.00', 1)); // back-valued: reported now
+      // Decided knowing D1 (700.00 available, 200.00 left). Counting D1 again would
+      // wrongly call it a flip (200.00 - 300.00 < 0).
+      yield* engine.submit(authorize('A1', 3, 'Auth-1', '500.00'));
+      expect(engine.closeDay().backValued[0]?.decisions).toEqual([]);
+    }),
+  );
+
   it.effect('override: a decision the back-valued entry would flip is listed, others are not', () =>
     Effect.gen(function* () {
       const engine = new Engine({

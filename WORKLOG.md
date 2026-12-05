@@ -664,3 +664,9 @@ The report's fallbacks are gone. My first splice left a fragment of the old inte
 - Three new tests. 119 tests, replay byte-identical.
 
 **10:36 — An approval must name its checker and a known reason (fourth review round).** I ran the reviewers a fourth time. The quality review found that the maker-checker control accepted `approvedBy: ''` and a made-up reason code, so an empty string got past the very control ARCHITECTURE §2 presents. `#malformed` now refuses a blank approver and any reason outside `APPROVAL_REASONS` (now a runtime list in `events.ts`, with the type derived from it) as `MalformedEvent`. The test builds the bad events from untyped JSON, as a malformed message from outside would arrive. 120 tests.
+
+**10:37 — A filter that could never filter, removed (review finding, checked first).** The reviewer noted that deleting `decidedAtSeq <= entry.seq` from the control report broke no test, and proposed a test case. Checking that case showed the filter is dead, not merely untested: the report is built _when the entry is booked_, so every authorization that exists at that moment was decided before it, and the condition is always true.
+
+- Removed the condition and the `decidedAtSeq` field it needed (on the record, the view and the tests).
+- Kept the reviewer's case as a test of the timing it relies on: an authorization decided later the same day, knowing the entry, is not on the entry's report.
+- AMBIGUITIES #39 now explains "before it was known" by when the report is built, not by ledger position. 121 tests, replay byte-identical.

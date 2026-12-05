@@ -669,7 +669,6 @@ export class Engine {
         day: this.#day,
         approved,
         availableAfter: after,
-        decidedAtSeq: this.#ledger.entries.length,
       });
       const expiry = this.#config.holdExpiryDays;
       if (approved && expiry !== undefined) {
@@ -789,7 +788,9 @@ export class Engine {
     const amount = outcome.entries.reduce((sum, e) => sum + e.amount, 0);
     const decisions = this.authorizations
       .forAccount(first.account)
-      .filter((a) => a.decidedAtSeq <= first.seq && a.decidedDay >= first.valueDay)
+      // The report is built as the entry is booked, so every decision that exists
+      // now was made without it. Only those on a day it counts for could change.
+      .filter((a) => a.decidedDay >= first.valueDay)
       .map((a) => ({
         authId: a.authId,
         decidedDay: a.decidedDay,

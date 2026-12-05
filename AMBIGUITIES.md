@@ -302,7 +302,7 @@ A back-valued entry needs a second approval (maker-checker). The spec's events c
 For each back-valued entry, the control report lists authorizations that were decided _before_ the entry was known, on a day the entry now counts for, and whose decision would differ.
 
 - **First order only:** the check adds the entry's own amount to the available balance recorded at decision time. It ignores the fees the entry causes and other entries that arrived since. A full replay of the alternative history would catch more, at the cost of re-running the past for every back-valued entry. For an operations queue, first order is enough to find the cases worth a look.
-- **"Before it was known"** is tracked by ledger position, not just by day. Auth-B on Day 5 was decided _after_ E7 (booked earlier that day), so E7 doesn't list it. E9 on Day 6 does.
+- **"Before it was known"** follows from when the report is built: at the moment the entry is booked, so every decision that exists then was made without it. A decision made later, even the same day, already counted the entry and is never listed. Auth-B on Day 5 came after E7 that day, so E7 doesn't list it; E9 on Day 6 does.
 - **In this stream:** E7 flips Auth-A (approved on Day 2 with 50.00 left; 50.00 − 620.00 = −570.00), and E9 flips Auth-B (declined on Day 5; −245.00 + 620.00 = 375.00). Auth-A was already settled, so for E7 the flag means the bank approved a payment the customer could not afford: credit exposure, not a customer complaint.
 
 ### 40. When a hold expires, and what a settlement after that means
