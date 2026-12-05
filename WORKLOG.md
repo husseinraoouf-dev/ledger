@@ -602,3 +602,10 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - `formatReplay(engine)` takes just the engine. The engine exposes its `config`, so the accounts and last day can't drift from what the engine ran with.
 - Not done, by choice: splitting `engine.ts` (now 900 lines) into separate idempotency and control modules. Too much churn this late for a readability gain.
 - 109 tests, replay byte-identical.
+
+**10:16 — Three rules that depended on timing or ids (third review round).** I ran both reviewers a third time; the quality review found three bugs, each reproduced by a new test:
+
+- **A forward-dated value day was accepted if the event arrived late.** The check compared the value day with the processing day, not the event's own day, so `{day 2, valueDay 4}` arriving on Day 4 was booked. `#malformed` now refuses `valueDay > day` (`ValueDateInFuture`) whatever the arrival day, and the old check in `#apply` is gone.
+- **Maker-checker couldn't complete under 'error'.** A refusal for want of approval spent the event id, so the same event sent again with `approval` failed as a conflicting duplicate. `BackValueBeyondLimit` (and `ValueDateInFuture`, which is malformed input) no longer spend the id.
+- **A settlement could be value-dated before its authorization was decided,** restating days on money not yet authorized. It now fails with `SettlementBeforeAuthorization`, mirroring the reversal rule.
+- Docs: AMBIGUITIES #25 and #38. 112 tests, replay byte-identical.

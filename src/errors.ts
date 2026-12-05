@@ -43,6 +43,15 @@ export class SettlementExceedsHold extends Data.TaggedError('SettlementExceedsHo
   readonly settled: Minor;
 }> {}
 
+/** A settlement value-dated before the day its authorization was decided. */
+export class SettlementBeforeAuthorization extends Data.TaggedError(
+  'SettlementBeforeAuthorization',
+)<{
+  readonly authId: string;
+  readonly valueDay: Day;
+  readonly decidedDay: Day;
+}> {}
+
 /** A reversal names an entry that does not exist, or one that can't be reversed. */
 export class ReversalTargetInvalid extends Data.TaggedError('ReversalTargetInvalid')<{
   readonly target: string;
@@ -91,7 +100,7 @@ export class BackValueBeyondLimit extends Data.TaggedError('BackValueBeyondLimit
   readonly backValueDays: number;
 }> {}
 
-/** An event value-dated after the day it is booked. Forward-dated entries are out of scope. */
+/** An event value-dated after its own day. Forward-dated entries are out of scope. */
 export class ValueDateInFuture extends Data.TaggedError('ValueDateInFuture')<{
   readonly eventId: string;
   readonly valueDay: Day;
@@ -135,6 +144,7 @@ export type LedgerError =
   | AuthorizationNotOpen
   | AuthorizationAccountMismatch
   | SettlementExceedsHold
+  | SettlementBeforeAuthorization
   | ReversalTargetInvalid
   | AlreadyReversed
   | ValueDateInFuture

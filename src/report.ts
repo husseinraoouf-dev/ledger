@@ -56,6 +56,8 @@ function describeError(error: EngineError): string {
       return `${error.authId} belongs to ${error.authAccount}, not ${error.settlementAccount}`;
     case 'SettlementExceedsHold':
       return `settlement for ${error.authId} is larger than its hold`;
+    case 'SettlementBeforeAuthorization':
+      return `settlement for ${error.authId} is value-dated Day ${error.valueDay}, before the authorization (Day ${error.decidedDay}); nothing posted`;
     case 'ReversalTargetInvalid':
       return `cannot reverse ${error.target}: ${error.reason}`;
     case 'AlreadyReversed':

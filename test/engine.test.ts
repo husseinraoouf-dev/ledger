@@ -1031,3 +1031,56 @@ describe('Engine: event dates and ids are validated before anything else', () =>
       }),
   );
 });
+
+describe('Engine: rules that must not depend on timing or ids', () => {
+  it.effect(
+    "a value day after the event's own day is refused even when the event arrives late",
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.submit(credit('C1', 4, '10.00')); // now on Day 4
+        const error = yield* Effect.flip(engine.submit(credit('L1', 2, '5.00', 4))); // Day 2 event, value Day 4
+        expect(error).toMatchObject({ _tag: 'ValueDateInFuture', valueDay: 4, bookingDay: 2 });
+        expect(engine.ledger.find('L1')).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    'a back-valued entry refused for want of approval goes through once approved, same id',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine({
+          ...config,
+          backValueControl: { backValueDays: 0, beyondLimit: 'error' },
+        });
+        yield* engine.submit(credit('C1', 1, '100.00'));
+        const refused = yield* Effect.flip(engine.submit(debit('D1', 3, '10.00', 1)));
+        expect(refused._tag).toBe('BackValueBeyondLimit');
+        const approved = yield* engine.submit({
+          ...debit('D1', 3, '10.00', 1),
+          approval: { approvedBy: 'ops-checker-7', reason: 'OPERATIONAL_CORRECTION' },
+        });
+        expect(approved.status).toBe('BOOKED');
+        expect(engine.ledger.find('D1')?.valueDay).toBe(1);
+      }),
+  );
+
+  it.effect('a settlement may not be value-dated before its authorization was decided', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      yield* engine.submit(authorize('A1', 3, 'Auth-1', '50.00')); // decided on Day 3
+      const early = yield* Effect.flip(
+        engine.submit({ ...settle('S1', 3, 'Auth-1', '40.00'), valueDay: 1 }),
+      );
+      expect(early).toMatchObject({
+        _tag: 'SettlementBeforeAuthorization',
+        valueDay: 1,
+        decidedDay: 3,
+      });
+      expect(engine.authorizations.activeHolds('ACC-001')).toBe(5_000); // still held
+      const onTime = yield* engine.submit(settle('S2', 3, 'Auth-1', '40.00'));
+      expect(onTime.status).toBe('SETTLED');
+    }),
+  );
+});

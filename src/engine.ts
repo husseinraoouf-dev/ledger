@@ -32,6 +32,7 @@ import {
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
+  SettlementBeforeAuthorization,
   ReservedEventId,
   WindowClosed,
   EventTooOld,
@@ -225,7 +226,10 @@ const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
   'DuplicateEventId',
   'EventTooOld',
   'OutsideWindow',
+  'ValueDateInFuture',
   'ReservedEventId',
+  // Refused for want of a second approval: the same event, approved, must still go through.
+  'BackValueBeyondLimit',
 ]);
 
 /** Id prefixes of the entries the engine writes itself; event ids may not use them. */
@@ -357,11 +361,11 @@ export class Engine {
   }
 
   /**
-   * Structural checks every event must pass: whole days inside the window, and
-   * an id outside the namespace the engine uses for its own entries. (A value
-   * day after the event's own day is refused later, as ValueDateInFuture.)
+   * Structural checks every event must pass: whole days inside the window, a
+   * value day not after the event's own day, and an id outside the namespace
+   * the engine uses for its own entries.
    */
-  #malformed(event: Event): OutsideWindow | ReservedEventId | undefined {
+  #malformed(event: Event): OutsideWindow | ValueDateInFuture | ReservedEventId | undefined {
     const inWindow = (d: number) =>
       Number.isInteger(d) && d >= FIRST_DAY && d <= this.#config.lastDay;
     if (!inWindow(event.day)) {
@@ -369,6 +373,15 @@ export class Engine {
     }
     if (!inWindow(event.valueDay)) {
       return new OutsideWindow({ eventId: event.id, field: 'valueDay', value: event.valueDay });
+    }
+    // Against the event's own day, not the day it happens to be processed on:
+    // a late event must not become forward-dated-but-allowed by arriving late.
+    if (event.valueDay > event.day) {
+      return new ValueDateInFuture({
+        eventId: event.id,
+        valueDay: event.valueDay,
+        bookingDay: event.day,
+      });
     }
     const prefix = RESERVED_ID_PREFIXES.find((p) => event.id.startsWith(p));
     return prefix === undefined ? undefined : new ReservedEventId({ eventId: event.id, prefix });
@@ -451,11 +464,6 @@ export class Engine {
 
   #apply(event: Event): Effect.Effect<Applied, EngineError> {
     const bookingDay = this.#day;
-    if (event.valueDay > bookingDay) {
-      return Effect.fail(
-        new ValueDateInFuture({ eventId: event.id, valueDay: event.valueDay, bookingDay }),
-      );
-    }
     const control = this.#config.backValueControl;
     if (
       control?.beyondLimit === 'error' &&
@@ -567,7 +575,17 @@ export class Engine {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* eventAmount(event.amount, account.currency);
-      yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
+      const auth = yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
+      // Money can't move on a day before the authorization that allowed it existed.
+      if (event.valueDay < auth.decidedDay) {
+        return yield* Effect.fail(
+          new SettlementBeforeAuthorization({
+            authId: auth.authId,
+            valueDay: event.valueDay,
+            decidedDay: auth.decidedDay,
+          }),
+        );
+      }
       yield* this.#idsFree(event, [event.id]);
       const entry = this.ledger.append({
         id: event.id,

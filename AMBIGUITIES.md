@@ -183,6 +183,7 @@ An approved hold that is never settled expires and is released at the close of `
 
 The settlement posts with its own value date (Day 4), and the hold is released on the processing day the settlement arrives.
 Because value dates can't be in the future (item 33), the money and the release both count in the available balance from the same moment, so available never double-counts the amount.
+A settlement may not be value-dated before its authorization was decided (`SettlementBeforeAuthorization`): money can't move on a day before the decision that allowed it, the same reasoning as for reversals (item 36).
 
 ---
 
@@ -293,6 +294,7 @@ A back-valued entry needs a second approval (maker-checker). The spec's events c
 
 - **'error'** would reject E7, E9 and E10 as `BackValueBeyondLimit`, and nothing the spec asks about would happen.
 - **Chosen: 'override'** for the replay. The entries are posted as the spec intends, and each one is flagged on its day's control report (`beyond limit: OVERRIDE, NO SECOND APPROVAL`). 'error' and 'ignore' are unit-tested.
+- **Approving after a refusal.** Under 'error', a refusal for want of approval doesn't spend the event id. The checker's approval is sent as the same event with `approval` added, and it goes through under the same id.
 - **What counts as back-valued:** any entry whose value day is before its booking day. That includes E10: it is late, so it is booked on Day 6 with value Day 5. Authorizations are excluded; they post no entries.
 
 ### 39. "Decisions this entry would have flipped": how far to recompute
