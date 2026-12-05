@@ -63,6 +63,17 @@ export class DuplicateEventId extends Data.TaggedError('DuplicateEventId')<{
   readonly firstDay: number;
 }> {}
 
+/**
+ * An event dated before the idempotency cut: too old to accept. Its id may no
+ * longer be remembered, so it can't be told apart from a resend; refusing it
+ * is what makes forgetting (archiving) ids before the cut safe.
+ */
+export class EventTooOld extends Data.TaggedError('EventTooOld')<{
+  readonly eventId: string;
+  readonly day: number;
+  readonly cutDay: number;
+}> {}
+
 /** An authorization id that was already decided, sent again under a new event id. */
 export class AuthorizationIdReused extends Data.TaggedError('AuthorizationIdReused')<{
   readonly authId: string;
@@ -113,6 +124,7 @@ export type LedgerError =
   | ValueDateInFuture
   | BackValueBeyondLimit
   | DuplicateEventId
+  | EventTooOld
   | AuthorizationIdReused
   | OutsideWindow
   | OverdraftFeeNotConfigured;

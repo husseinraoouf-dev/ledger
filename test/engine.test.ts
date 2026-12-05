@@ -826,3 +826,33 @@ describe('Engine: idempotency', () => {
     }),
   );
 });
+
+describe('Engine: idempotency cut', () => {
+  const cut: EngineConfig = { ...config, idempotencyRetentionDays: 1 };
+
+  it.effect('an event dated before the cut is refused as too old; at the cut it is accepted', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(cut);
+      yield* engine.submit(credit('C1', 3, '100.00')); // processing Day 3: the cut is Day 2
+      const old = yield* Effect.flip(engine.submit(credit('C0', 1, '50.00', 1)));
+      expect(old).toMatchObject({ _tag: 'EventTooOld', day: 1, cutDay: 2 });
+      const atCut = yield* engine.submit(credit('C2', 2, '10.00', 2));
+      expect(atCut).toMatchObject({ status: 'BOOKED', late: true });
+      expect(engine.ledger.find('C0')).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'a resend dated before the cut is "too old", the same as if its id were forgotten',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(cut);
+        yield* engine.submit(credit('C1', 1, '100.00'));
+        yield* engine.submit(credit('C2', 3, '1.00'));
+        // C1 is remembered, but it is dated before the cut, so the cut answers first.
+        const error = yield* Effect.flip(engine.submit(credit('C1', 1, '100.00')));
+        expect(error._tag).toBe('EventTooOld');
+        expect(engine.ledger.balance('ACC-001', { valueDay: 3 })).toBe(10_100);
+      }),
+  );
+});

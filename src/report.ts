@@ -47,6 +47,8 @@ export function describeError(error: EngineError): string {
       return `cannot reverse ${error.target}: ${error.reason}`;
     case 'AlreadyReversed':
       return `${error.target} was already reversed by ${error.by}`;
+    case 'EventTooOld':
+      return `${error.eventId} is dated Day ${error.day}, before the idempotency cut (Day ${error.cutDay}): too old to accept; nothing posted`;
     case 'DuplicateEventId':
       return `${error.eventId} was already used on Day ${error.firstDay} by a different event; nothing posted`;
     case 'AuthorizationIdReused':

@@ -251,3 +251,26 @@ describe('Engine: idempotency property', () => {
     runs,
   );
 });
+
+describe('Engine: idempotency cut property', () => {
+  it.effect.prop(
+    'nothing dated before the cut is ever processed, and everything refused as too old was',
+    { s: steps(), retention: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 })) },
+    ({ s, retention }) =>
+      Effect.gen(function* () {
+        const engine = new Engine({ ...config, idempotencyRetentionDays: retention });
+        for (const event of toEvents(s)) {
+          if (engine.closed) break;
+          const before = engine.ledger.entries.length;
+          // The processing day the event is handled on: it may first close days.
+          const today = Math.max(engine.day, event.day);
+          const result = yield* Effect.result(engine.submit(event));
+          const tooOld = event.day < today - retention;
+          const refused = result._tag === 'Failure' && result.failure._tag === 'EventTooOld';
+          expect(refused).toBe(tooOld);
+          if (tooOld) expect(engine.ledger.entries.length).toBe(before);
+        }
+      }),
+    runs,
+  );
+});

@@ -23,6 +23,7 @@
 //   Restatements. List every past day whose closing balance differs from the
 //   one we last reported, so the output shows what a late entry changed.
 
+import { createHash } from 'node:crypto';
 import { Effect, Result } from 'effect';
 import { type Authorization, AuthorizationBook, decide } from './authorizations.ts';
 import {
@@ -31,6 +32,7 @@ import {
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
+  EventTooOld,
   DuplicateEventId,
   AuthorizationIdReused,
   OverdraftFeeNotConfigured,
@@ -63,6 +65,13 @@ export interface EngineConfig {
    * presentment). Unset: holds never expire.
    */
   readonly holdExpiryDays?: number;
+  /**
+   * How long event ids are remembered for resend detection, in days. Events
+   * dated before `today - idempotencyRetentionDays` (the idempotency cut) are
+   * refused as too old: ids before the cut could then be archived without a
+   * late resend ever being processed twice. Unset: no cut.
+   */
+  readonly idempotencyRetentionDays?: number;
   /**
    * The back-valuation control, shaped like a core banking "back value days"
    * limit. An entry may be value-dated up to `backValueDays` before its booking
@@ -174,6 +183,20 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** SHA-256 of an event's canonical form: what the idempotency map keeps instead of the event. */
+function contentHash(event: Event): string {
+  return createHash('sha256').update(canonical(event)).digest('hex');
+}
+
+/** What is remembered per processed event id. */
+interface Processed {
+  readonly hash: string;
+  readonly status: EventStatus;
+  readonly error?: EngineError;
+  /** Processing day it was first handled on. */
+  readonly day: Day;
+}
+
 export class Engine {
   readonly ledger = new Ledger();
   readonly authorizations = new AuthorizationBook();
@@ -196,8 +219,11 @@ export class Engine {
    * back-valued entries that is just today, however long the history.
    */
   readonly #touchedFrom = new Map<AccountId, Day>();
-  /** Every event processed so far, by id, with its outcome: answers resends (idempotency). */
-  readonly #processed = new Map<string, { event: Event; outcome: EventOutcome; day: Day }>();
+  /**
+   * Every event processed so far, by id: a hash of its content and its outcome,
+   * enough to answer a resend (idempotency) without keeping the event itself.
+   */
+  readonly #processed = new Map<string, Processed>();
   /** Approved holds by the day they expire, so a close finds them without a scan. */
   readonly #expiringOn = new Map<Day, string[]>();
 
@@ -229,6 +255,15 @@ export class Engine {
    */
   submit(event: Event): Effect.Effect<EventOutcome, EngineError> {
     return Effect.gen({ self: this }, function* () {
+      // The cut comes first: below it an id may already be forgotten, so the
+      // answer must not depend on whether it still is.
+      const retention = this.#config.idempotencyRetentionDays;
+      if (retention !== undefined && event.day < this.#day - retention) {
+        return yield* this.#reject(
+          event,
+          new EventTooOld({ eventId: event.id, day: event.day, cutDay: this.#day - retention }),
+        );
+      }
       const seen = this.#processed.get(event.id);
       if (seen !== undefined) return yield* this.#resend(event, seen);
       if (event.day < FIRST_DAY || event.day > this.#config.lastDay) {
@@ -241,7 +276,7 @@ export class Engine {
       if (Result.isFailure(applied)) return yield* this.#reject(event, applied.failure, late);
       const outcome: EventOutcome = { ...applied.success, late };
       this.#outcomes.push(outcome);
-      this.#processed.set(event.id, { event, outcome, day: this.#day });
+      this.#remember(event, outcome);
       this.#recordBackValue(outcome);
       for (const e of outcome.entries) {
         const from = this.#touchedFrom.get(e.account);
@@ -277,8 +312,8 @@ export class Engine {
     this.#dayErrors.push(error);
     // A rejection is an outcome too: a resend gets the same answer, not a second try.
     // A clash on the id itself is not remembered, so it can't shadow the original.
-    if (error._tag !== 'DuplicateEventId') {
-      this.#processed.set(event.id, { event, outcome, day: this.#day });
+    if (error._tag !== 'DuplicateEventId' && error._tag !== 'EventTooOld') {
+      this.#remember(event, outcome);
     }
     return Effect.fail(error);
   }
@@ -288,14 +323,20 @@ export class Engine {
    * original outcome, post nothing, and don't count a second error. A different
    * event under the same id is a conflict, rejected with DuplicateEventId.
    */
-  #resend(
-    event: Event,
-    seen: { event: Event; outcome: EventOutcome; day: Day },
-  ): Effect.Effect<EventOutcome, EngineError> {
-    if (canonical(event) !== canonical(seen.event)) {
+  #remember(event: Event, outcome: EventOutcome): void {
+    this.#processed.set(event.id, {
+      hash: contentHash(event),
+      status: outcome.status,
+      ...(outcome.error === undefined ? {} : { error: outcome.error }),
+      day: this.#day,
+    });
+  }
+
+  #resend(event: Event, seen: Processed): Effect.Effect<EventOutcome, EngineError> {
+    if (contentHash(event) !== seen.hash) {
       return this.#reject(event, new DuplicateEventId({ eventId: event.id, firstDay: seen.day }));
     }
-    const { status, error } = seen.outcome;
+    const { status, error } = seen;
     const outcome: EventOutcome = {
       event,
       status,

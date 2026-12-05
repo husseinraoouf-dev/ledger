@@ -431,3 +431,15 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
   - Replay byte-identical.
 
 **08:39 — Docs for idempotency.** New AMBIGUITIES item 41: reprocess, reject or idempotent (chosen), what "the same event" means, why a resent rejection keeps its first answer, and the remembered-id map as one more unbounded state for the architecture doc. The README's Events row explains the `resend` marker.
+
+**08:55 — Idempotency cut, and a content hash instead of the whole event.** This follows the discussion of what new operations still have to read. Ledger entries, finished authorizations and interest records all have a natural cut after which nothing reads them again, so in a database they could be archived by period. The idempotency map is read by _every_ event, so it needs a cut of its own.
+
+- **New config `idempotencyRetentionDays`; the spec's config uses 7.** The cut is `today − retention`. An event dated before it is refused with the typed `EventTooOld`.
+- **This is what makes archiving ids before the cut safe.** Without it, a resend arriving after its id was archived would be processed a second time.
+- **The cut is checked before the resend check,** so the answer is the same whether or not an old id is still remembered. A resend of an event dated before the cut is "too old", not "duplicate".
+- **The map keeps a SHA-256 of the event's canonical form,** plus the outcome status, any error and the day, instead of the event and its full outcome. The hash is enough to tell a resend from a conflict.
+- Archiving itself is not implemented: in memory nothing is dropped. The cut is the rule a database version would archive against.
+- **Replay:** byte-identical at 7, and also at 3 and 1. Only 0 changes it: E10, one day late, would be refused as too old and ACC-002 would end at 0.000.
+- **Tests:** two unit tests (refused before the cut and accepted at it; a resend before the cut is too old), and one property on random streams with retention 0–2: an event is refused as too old exactly when it is dated before the cut, and then posts nothing.
+  - Mutation check (cut removed): 3 tests fail.
+  - Deep run: 5,000 streams per property, all pass. 98 tests.

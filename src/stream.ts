@@ -17,6 +17,9 @@ export const config: EngineConfig = {
   // Holds expire 7 days after approval (Mastercard final authorization; Visa uses
   // 5 for most card-present purchases). Nothing in a six-day window expires.
   holdExpiryDays: 7,
+  // Event ids are remembered for 7 days; anything dated earlier is refused as too
+  // old. E10 is the latest event in the stream, one day late. See NUMBERS.md.
+  idempotencyRetentionDays: 7,
   // Any back-valued entry is beyond the limit and needs a second approval. The
   // stream carries none, so the limit runs as 'override': E7, E9 and E10 are
   // posted and flagged. 'error' would reject all three. See NUMBERS.md.
