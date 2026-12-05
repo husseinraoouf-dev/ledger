@@ -628,3 +628,9 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - **Wording:** three phrases that read oddly out of context (one in the README, two in earlier WORKLOG entries) reworded in place. The WORKLOG header now points to the 09:36 entry for the pacing note, instead of "the end".
 
 **10:19 — Clearer impact line in the control report (review finding).** It read `3 past day(s) restated, past-day fees -50.00`. That is a signed ledger amount next to fee lines printed unsigned, and Day 5 charges 75.00 in all, which made "50.00" puzzling. Now: `3 past days restated; fees for past days: 50.00 charged; …`, or `75.00 refunded` on Day 6, or `none`, with proper plurals. Today's own fee is left out because it restates nothing; the README row says so. Snapshot updated after checking the diff was exactly these three lines. Also reworded my previous entry so it no longer quotes the phrases it reworded.
+
+**10:21 — Fee, interest and reversal properties now check both accounts (review finding).** The generator puts about a quarter of events on ACC-002, but these three properties only looked at ACC-001, so a run whose reversal targeted ACC-002 proved nothing.
+
+- All three now check both accounts. The fee property expects no fee on the BHD account (it has none configured).
+- My first version wrote that expectation as `-fee`, which is `-0` when the fee is zero, and `toEqual` treats `-0` and `+0` as different. That was a test bug; fixed.
+- Deep run: 3,000 streams per property, all pass. 115 tests.

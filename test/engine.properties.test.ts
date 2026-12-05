@@ -26,14 +26,22 @@ describe('Engine: properties over random streams', () => {
       Effect.gen(function* () {
         const engine = new Engine(config);
         yield* engine.run(toEvents(s));
-        for (const d of days) {
-          const ownFee = (e: Entry) => isFee(e) && e.valueDay === d;
-          const before = engine.ledger.balance(ACC, { valueDay: d, exclude: ownFee });
-          const net = engine.ledger
-            .forAccount(ACC)
-            .filter(ownFee)
-            .reduce((sum, e) => sum + e.amount, 0);
-          expect({ day: d, net }).toEqual({ day: d, net: before < 0 ? -FEE : 0 });
+        for (const account of ACCOUNTS) {
+          // Only AED has a fee; a negative BHD day is reported, never charged.
+          const fee = account === 'ACC-001' ? FEE : 0;
+          for (const d of days) {
+            const ownFee = (e: Entry) => isFee(e) && e.valueDay === d;
+            const before = engine.ledger.balance(account, { valueDay: d, exclude: ownFee });
+            const net = engine.ledger
+              .forAccount(account)
+              .filter(ownFee)
+              .reduce((sum, e) => sum + e.amount, 0);
+            expect({ account, day: d, net }).toEqual({
+              account,
+              day: d,
+              net: before < 0 && fee > 0 ? -fee : 0, // not -0 when there is no fee
+            });
+          }
         }
       }),
     runs,
@@ -46,13 +54,18 @@ describe('Engine: properties over random streams', () => {
       Effect.gen(function* () {
         const engine = new Engine(config);
         yield* engine.run(toEvents(s));
-        let expected = 0;
-        for (const d of days) {
-          const closing = engine.ledger.balance(ACC, { valueDay: d, exclude: isInterest });
-          if (closing > 0) expected += divRoundHalfUp(closing * 4, 10_000);
+        for (const account of ACCOUNTS) {
+          let expected = 0;
+          for (const d of days) {
+            const closing = engine.ledger.balance(account, { valueDay: d, exclude: isInterest });
+            if (closing > 0) expected += divRoundHalfUp(closing * 4, 10_000);
+          }
+          const credited = engine.ledger.forAccount(account).find((e) => e.kind === 'INTEREST');
+          expect({ account, interest: credited?.amount ?? 0 }).toEqual({
+            account,
+            interest: expected,
+          });
         }
-        const credited = engine.ledger.forAccount(ACC).find((e) => e.kind === 'INTEREST');
-        expect(credited?.amount ?? 0).toBe(expected);
       }),
     runs,
   );
@@ -157,17 +170,17 @@ describe('Engine: properties over random streams', () => {
 
 /** What should come back: every day's closing, every day's net fee, and the interest. */
 const outcome = (engine: Engine) =>
-  days.map((d) => ({
-    day: d,
-    closing: engine.ledger.balance(ACC, { valueDay: d }),
-    netFee: engine.ledger
-      .forAccount(ACC)
-      .filter((e) => isFee(e) && e.valueDay === d)
-      .reduce((sum, e) => sum + e.amount, 0),
-    interest: engine.interest
-      .filter((r) => r.account === ACC && r.forDay === d)
-      .reduce((sum, r) => sum + r.amount, 0),
-  }));
+  ACCOUNTS.flatMap((account) =>
+    days.map((d) => ({
+      account,
+      day: d,
+      closing: engine.ledger.balance(account, { valueDay: d }),
+      netFee: engine.ledger.netFees(account, d),
+      interest: engine.interest
+        .filter((r) => r.account === account && r.forDay === d)
+        .reduce((sum, r) => sum + r.amount, 0),
+    })),
+  );
 
 describe('Engine: reversal property', () => {
   // Credits and debits only. With authorizations in the stream, a reversal can't
