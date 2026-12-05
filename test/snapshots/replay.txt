@@ -60,7 +60,7 @@ ACC-002 (BHD)  closing ledger 0.000  holds 0.000  available 0.000
 Authorizations
   Auth-A  SETTLED on Day 4: held AED 200.00, settled 185.00, released 15.00
 Errors
-  settlement references Auth-Z, which was never authorized; nothing posted
+  E6    settlement references Auth-Z, which was never authorized; nothing posted
 Back-valued entries (control report)
   none
 

@@ -428,8 +428,16 @@ describe('Engine: overdraft fees', () => {
       const day1 = engine.closeDay();
       expect(day1.accounts[1]?.fees).toEqual([]);
       expect(day1.errors).toMatchObject([
-        { _tag: 'OverdraftFeeNotConfigured', account: 'ACC-002', currency: 'BHD', valueDay: 1 },
+        {
+          error: {
+            _tag: 'OverdraftFeeNotConfigured',
+            account: 'ACC-002',
+            currency: 'BHD',
+            valueDay: 1,
+          },
+        },
       ]);
+      expect(day1.errors[0]?.eventId).toBeUndefined(); // a day-close problem, not an event's
     }),
   );
 });

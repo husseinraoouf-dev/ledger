@@ -193,7 +193,10 @@ export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): 
   lines.push(
     ...(report.errors.length === 0
       ? ['  none']
-      : report.errors.map((e) => `  ${describeError(e)}`)),
+      : report.errors.map(
+          (e) =>
+            `  ${e.eventId === undefined ? 'close' : e.eventId.padEnd(4)}  ${describeError(e.error)}`,
+        )),
   );
   lines.push('Back-valued entries (control report)');
   lines.push(...describeBackValued(report, accounts));

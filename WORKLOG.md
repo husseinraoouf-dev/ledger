@@ -556,3 +556,9 @@ The fix:
 - Rejected malformed events don't spend their id, so a corrected event can reuse it.
 - After the last close, `submit` fails with `WindowClosed` and writes nothing to any day's buffers.
 - Three tests (seven bad dates; three reserved ids, plus the colliding overdraft now closing normally; WindowClosed outside any report). 106 tests, replay byte-identical.
+
+**09:57 — Every error line names its event (review finding).** Day 4 printed "settlement references Auth-Z, which was never authorized" without saying it was E6. With more than one rejection on a day, reasons couldn't be matched to events.
+
+- `DayReport.errors` now holds `{ eventId?, error }`. A rejected event's error carries its id; a day-close problem (`OverdraftFeeNotConfigured`) has none and prints as `close`.
+- The report prefixes each line. Day 4 now reads `E6    settlement references Auth-Z, …`, the only change in the replay. The snapshot was updated after checking that this was the whole diff.
+- Tests updated: the stream test pins `[4, 'E6', 'UnknownAuthorization']`, and the BHD fee test asserts the error has no event id. README's Errors row explains both prefixes.

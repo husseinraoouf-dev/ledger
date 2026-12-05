@@ -49,9 +49,9 @@ describe('Full stream replay', () => {
   it.effect('the only error in the window is the Auth-Z settlement', () =>
     Effect.gen(function* () {
       const reports = yield* replay();
-      expect(reports.flatMap((r) => r.errors.map((e) => [r.day, e._tag]))).toEqual([
-        [4, 'UnknownAuthorization'],
-      ]);
+      expect(reports.flatMap((r) => r.errors.map((e) => [r.day, e.eventId, e.error._tag]))).toEqual(
+        [[4, 'E6', 'UnknownAuthorization']],
+      );
     }),
   );
 

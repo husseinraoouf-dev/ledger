@@ -160,12 +160,19 @@ export interface AccountDayReport {
   readonly restated: ReadonlyArray<Restatement>;
 }
 
+/** One line of a day's errors: the event it belongs to, if any, and why. */
+export interface DayError {
+  readonly eventId?: string;
+  readonly error: EngineError;
+}
+
 export interface DayReport {
   readonly day: Day;
   readonly events: ReadonlyArray<EventOutcome>;
   readonly accounts: ReadonlyArray<AccountDayReport>;
   readonly authorizations: ReadonlyArray<Authorization>;
-  readonly errors: ReadonlyArray<EngineError>;
+  /** Rejected events (with their id) and day-close problems (without one). */
+  readonly errors: ReadonlyArray<DayError>;
   /** Back-valuation exception report: every back-valued entry booked this day. */
   readonly backValued: ReadonlyArray<BackValueException>;
 }
@@ -244,7 +251,7 @@ export class Engine {
   #day: Day = FIRST_DAY;
   #closed = false;
   #outcomes: EventOutcome[] = [];
-  #dayErrors: EngineError[] = [];
+  #dayErrors: DayError[] = [];
   #backValued: BackValueException[] = [];
   /**
    * Per account, the earliest value day touched by an event since the last close.
@@ -362,7 +369,7 @@ export class Engine {
   #reject(event: Event, error: EngineError, late = false): Effect.Effect<never, EngineError> {
     const outcome: EventOutcome = { event, status: 'REJECTED', late, entries: [], error };
     this.#outcomes.push(outcome);
-    this.#dayErrors.push(error);
+    this.#dayErrors.push({ eventId: event.id, error });
     // A rejection is an outcome too: a resend gets the same answer, not a second try.
     // A clash on the id itself is not remembered, so it can't shadow the original.
     // Neither is a malformed event: it was never accepted, so its id isn't spent.
@@ -723,13 +730,13 @@ export class Engine {
       if (warranted && netFee === 0) {
         const fee = this.#config.overdraftFee[account.currency];
         if (fee === undefined) {
-          this.#dayErrors.push(
-            new OverdraftFeeNotConfigured({
+          this.#dayErrors.push({
+            error: new OverdraftFeeNotConfigured({
               account: account.id,
               currency: account.currency,
               valueDay: d,
             }),
-          );
+          });
           continue;
         }
         booked.push(
