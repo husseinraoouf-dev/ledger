@@ -600,5 +600,5 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - The canonical form used for the content hash sorted keys with `localeCompare`, which depends on locale. It now uses plain code-unit order.
 - `describeError` and `formatFinal` are no longer exported; only `report.ts` uses them.
 - `formatReplay(engine)` takes just the engine. The engine exposes its `config`, so the accounts and last day can't drift from what the engine ran with.
-- Not done, by choice: splitting `engine.ts` (now about 850 lines) into separate idempotency and control modules. Too much churn this late for a readability gain.
+- Not done, by choice: splitting `engine.ts` (now 900 lines) into separate idempotency and control modules. Too much churn this late for a readability gain.
 - 109 tests, replay byte-identical.
