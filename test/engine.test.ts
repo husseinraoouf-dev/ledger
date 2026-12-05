@@ -1084,3 +1084,30 @@ describe('Engine: rules that must not depend on timing or ids', () => {
     }),
   );
 });
+
+describe('Engine: very large amounts', () => {
+  it.effect(
+    'an amount above the single-event ceiling is refused, not left to crash the close',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        const error = yield* Effect.flip(engine.submit(credit('C1', 1, '30000000000000.00')));
+        expect(error).toMatchObject({
+          _tag: 'InvalidAmount',
+          reason: 'larger than any single event accepted',
+        });
+      }),
+  );
+
+  it.effect('the largest accepted amounts still close and capitalize exactly', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      // Ten credits of AED 100 billion: 10^14 fils, so balance × 4 passes 2^53.
+      const reports = yield* engine.run(
+        Array.from({ length: 10 }, (_, i) => credit(`C${i}`, 1, '100000000000.00')),
+      );
+      // 10^14 × 4 / 10^4 = 4 × 10^10 fils a day, six days.
+      expect(reports.at(-1)?.accounts[0]?.capitalized?.amount).toBe(6 * 40_000_000_000);
+    }),
+  );
+});

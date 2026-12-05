@@ -609,3 +609,13 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - **Maker-checker couldn't complete under 'error'.** A refusal for want of approval spent the event id, so the same event sent again with `approval` failed as a conflicting duplicate. `BackValueBeyondLimit` (and `ValueDateInFuture`, which is malformed input) no longer spend the id.
 - **A settlement could be value-dated before its authorization was decided,** restating days on money not yet authorized. It now fails with `SettlementBeforeAuthorization`, mirroring the reversal rule.
 - Docs: AMBIGUITIES #25 and #38. 112 tests, replay byte-identical.
+
+**10:18 — Very large amounts no longer crash the close (third review round).** One accepted credit of AED 30 trillion crashed Day 1's close with `numerator must be a safe integer`: interest multiplied the balance by 4 in plain floating-point integers.
+
+- **Interest is now computed exactly in BigInt** with `mulDivRoundHalfUp(amount, numerator, denominator)`, so no balance can overflow the multiplication.
+- **Event amounts above 10^13 minor units** (AED 100 billion, BHD 10 billion) are refused with `InvalidAmount`. That is far above any real card or transfer, and far enough below 2^53 that sums of many events stay exact.
+- **Tests:**
+  - a property ties `mulDivRoundHalfUp` to a pure-BigInt reference, including products past 2^53;
+  - the 30-trillion credit is refused;
+  - ten credits at the ceiling (balance × 4 past 2^53) close and capitalize exactly.
+  - 115 tests, replay byte-identical.

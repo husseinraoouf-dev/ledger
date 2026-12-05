@@ -82,6 +82,26 @@ export function divRoundHalfUp(numerator: number, denominator: number): number {
 }
 
 /**
+ * `amount * numerator / denominator`, rounded half-up, computed in BigInt so
+ * the intermediate product can't overflow however large the amount is. The
+ * result must itself be a safe integer (it is, for any rate below 1).
+ */
+export function mulDivRoundHalfUp(amount: number, numerator: number, denominator: number): number {
+  assertSafeInteger(amount, 'amount');
+  assertSafeInteger(numerator, 'numerator');
+  assertSafeInteger(denominator, 'denominator');
+  if (denominator <= 0) throw new RangeError('denominator must be positive');
+  const sign = amount < 0 !== numerator < 0 ? -1n : 1n;
+  const n = BigInt(Math.abs(amount)) * BigInt(Math.abs(numerator));
+  const d = BigInt(denominator);
+  const r = n % d;
+  const q = (n - r) / d + (r >= d - r ? 1n : 0n);
+  const result = Number(sign * q);
+  assertSafeInteger(result, 'result');
+  return result;
+}
+
+/**
  * Split a total into `parts` amounts that sum exactly to the total.
  * Each part is the floor share; the leftover minor units go one each to the
  * first parts. 10.000 BHD / 3 -> 3.334, 3.333, 3.333.

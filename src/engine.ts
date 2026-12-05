@@ -45,7 +45,14 @@ import {
 } from './errors.ts';
 import type { Approval, Event } from './events.ts';
 import { type Account, type AccountId, type Day, type Entry, FIRST_DAY, Ledger } from './ledger.ts';
-import { type Currency, divRoundHalfUp, InvalidAmount, type Minor, parse, split } from './money.ts';
+import {
+  type Currency,
+  mulDivRoundHalfUp,
+  InvalidAmount,
+  type Minor,
+  parse,
+  split,
+} from './money.ts';
 
 export interface EngineConfig {
   readonly accounts: ReadonlyArray<Account>;
@@ -209,9 +216,17 @@ function eventAmount(text: string, currency: Currency): Effect.Effect<Minor, Inv
   }
   return Effect.fromResult(parse(text, currency)).pipe(
     Effect.flatMap((minor) =>
-      minor > 0
-        ? Effect.succeed(minor)
-        : Effect.fail(new InvalidAmount({ text, currency, reason: 'must be greater than zero' })),
+      minor <= 0
+        ? Effect.fail(new InvalidAmount({ text, currency, reason: 'must be greater than zero' }))
+        : minor > MAX_EVENT_MINOR
+          ? Effect.fail(
+              new InvalidAmount({
+                text,
+                currency,
+                reason: 'larger than any single event accepted',
+              }),
+            )
+          : Effect.succeed(minor),
     ),
   );
 }
@@ -231,6 +246,13 @@ const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
   // Refused for want of a second approval: the same event, approved, must still go through.
   'BackValueBeyondLimit',
 ]);
+
+/**
+ * The largest single event amount, in minor units: 10^13 (AED 100 billion, BHD
+ * 10 billion). Far above any real card or transfer, and far below the 2^53 limit
+ * of exact integers, so sums of many events stay exact too.
+ */
+const MAX_EVENT_MINOR = 10_000_000_000_000;
 
 /** Id prefixes of the entries the engine writes itself; event ids may not use them. */
 const RESERVED_ID_PREFIXES = ['FEE:', 'FEE-REVERSAL:', 'INTEREST:'] as const;
@@ -822,7 +844,7 @@ export class Engine {
     const closing = this.ledger.balance(account, { valueDay });
     if (closing <= 0) return 0;
     const { numerator, denominator } = this.#config.dailyInterest;
-    return divRoundHalfUp(closing * numerator, denominator);
+    return mulDivRoundHalfUp(closing, numerator, denominator);
   }
 
   #interestRecordedFor(account: AccountId, forDay: Day): Minor {

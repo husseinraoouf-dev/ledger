@@ -5,7 +5,15 @@
 
 import { describe, expect, it } from '@effect/vitest';
 import { Result, Schema } from 'effect';
-import { Currency, divRoundHalfUp, EXPONENT, format, parse, split } from '../src/money.ts';
+import {
+  Currency,
+  divRoundHalfUp,
+  EXPONENT,
+  format,
+  mulDivRoundHalfUp,
+  parse,
+  split,
+} from '../src/money.ts';
 
 const intBetween = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));
@@ -121,6 +129,31 @@ describe('parse and format: properties', () => {
     { minor: Amount, currency: Currency, digit: intBetween(0, 9) },
     ({ minor, currency, digit }) => {
       expect(Result.isFailure(parse(`${format(minor, currency)}${digit}`, currency))).toBe(true);
+    },
+  );
+});
+
+// Pure BigInt reference: round half away from zero, no float anywhere.
+const exact = (amount: number, numerator: number, denominator: number): bigint => {
+  const n = BigInt(amount) * BigInt(numerator);
+  const d = BigInt(denominator);
+  const abs = n < 0n ? -n : n;
+  const q = (2n * abs + d) / (2n * d);
+  return n < 0n ? -q : q;
+};
+
+describe('mulDivRoundHalfUp: properties', () => {
+  it.prop(
+    'matches exact rounding of the full product, even where amount × numerator passes 2^53',
+    {
+      amount: Amount,
+      numerator: intBetween(0, 10_000),
+      denominator: intBetween(10_000, 1_000_000),
+    },
+    ({ amount, numerator, denominator }) => {
+      expect(BigInt(mulDivRoundHalfUp(amount, numerator, denominator))).toBe(
+        exact(amount, numerator, denominator),
+      );
     },
   );
 });
