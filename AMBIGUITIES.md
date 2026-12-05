@@ -192,7 +192,8 @@ Because value dates can't be in the future (item 33), the money and the release 
 
 - E9 carries no amount. It is read as a **full** reversal: an equal and opposite REVERSAL entry pointing at E7. Partial reversals are not modelled.
 - **Value day:** the reversal uses its own event's value date (Day 2), which matches E7's. If a reversal carried a later value day than its target, the original would stand on the days in between. The engine allows that, because a reversal value-dated to "today" is a real practice. It just doesn't occur here. An _earlier_ value day than the target's is refused (item 36).
-- **Refused:** reversing an entry that doesn't exist on the account, reversing a reversal, settlement, fee or interest entry by an event, reversing the same entry twice, and a reversal value-dated before its target.
+- **A split event:** E10-style credits are booked as several entries (`C1-1`, `C1-2`, …). Reversing by the _event_ id (`C1`) reverses every part together, one REVERSAL each (`R1-1`, …), because "reverse that credit" means all of it. Reversing by an _entry_ id (`C1-2`) undoes just that part. If one part was already reversed on its own, reversing the whole event is refused (`AlreadyReversed`) rather than half-done.
+- **Refused:** reversing something that doesn't exist on the account, reversing a reversal, settlement, fee or interest entry by an event, reversing the same entry twice, and a reversal value-dated before its target.
 
 ### 27. Does a reversal restore "everything"?
 

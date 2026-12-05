@@ -562,3 +562,9 @@ The fix:
 - `DayReport.errors` now holds `{ eventId?, error }`. A rejected event's error carries its id; a day-close problem (`OverdraftFeeNotConfigured`) has none and prints as `close`.
 - The report prefixes each line. Day 4 now reads `E6    settlement references Auth-Z, …`, the only change in the replay. The snapshot was updated after checking that this was the whole diff.
 - Tests updated: the stream test pins `[4, 'E6', 'UnknownAuthorization']`, and the BHD fee test asserts the error has no event id. README's Errors row explains both prefixes.
+
+**09:58 — Reversing a split event reverses every part (review finding).** Reversing a credit that had been split into instalments, by its event id, failed with the misleading "no such entry on account". Only one part could be reversed, by its entry id, which left the account partly reversed.
+
+- `#reverse` now resolves a target that is an event id, not an entry id, to all of that event's parts. It reverses them together, one REVERSAL each (`R1-1`, `R1-2`, …), after checking every part first.
+- An entry id still reverses just that entry. If one part was already reversed on its own, reversing the whole event is refused with `AlreadyReversed` instead of being half done.
+- Two tests. AMBIGUITIES #26 describes both readings. 108 tests; replay byte-identical (E9 targets E7, a single entry).

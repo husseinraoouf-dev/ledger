@@ -568,51 +568,62 @@ export class Engine {
 
   /**
    * Undo an earlier credit or debit with an equal and opposite REVERSAL entry.
-   * The original entry stays; the pair nets to zero from the reversal's value day.
+   * The original stays; the pair nets to zero from the reversal's value day.
+   * The target is an entry id, or the id of an event that was split into
+   * instalments: then every part is reversed together, one REVERSAL each.
    */
   #reverse(event: Extract<Event, { _tag: 'Reversal' }>): Effect.Effect<Applied, EngineError> {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account);
-      const target = this.ledger.find(event.target);
-      if (target?.account !== account.id) {
-        return yield* Effect.fail(
-          new ReversalTargetInvalid({ target: event.target, reason: 'no such entry on account' }),
-        );
+      const invalid = (reason: string) =>
+        Effect.fail(new ReversalTargetInvalid({ target: event.target, reason }));
+      const direct = this.ledger.find(event.target);
+      const targets =
+        direct === undefined
+          ? this.ledger
+              .forAccount(account.id)
+              .filter((e) => e.source === event.target && e.id !== event.target)
+          : [direct];
+      if (targets.length === 0 || targets.some((t) => t.account !== account.id)) {
+        return yield* invalid('no such entry or split event on this account');
       }
-      if (target.kind !== 'CREDIT' && target.kind !== 'DEBIT') {
-        return yield* Effect.fail(
-          new ReversalTargetInvalid({
-            target: event.target,
-            reason: `${target.kind} entries are not reversible by an event`,
-          }),
-        );
+      for (const target of targets) {
+        if (target.kind !== 'CREDIT' && target.kind !== 'DEBIT') {
+          return yield* invalid(`${target.kind} entries are not reversible by an event`);
+        }
+        // A reversal can't count before the entry it undoes: on the days in between
+        // it would be a credit (or debit) with nothing to cancel.
+        if (event.valueDay < target.valueDay) {
+          return yield* invalid(
+            `value Day ${event.valueDay} is before the target's value Day ${target.valueDay}`,
+          );
+        }
+        const earlier = this.ledger.reversalOf(target.id);
+        if (earlier !== undefined) {
+          return yield* Effect.fail(new AlreadyReversed({ target: target.id, by: earlier.source }));
+        }
       }
-      // A reversal can't count before the entry it undoes: on the days in between
-      // it would be a credit (or debit) with nothing to cancel.
-      if (event.valueDay < target.valueDay) {
-        return yield* Effect.fail(
-          new ReversalTargetInvalid({
-            target: event.target,
-            reason: `value Day ${event.valueDay} is before the target's value Day ${target.valueDay}`,
-          }),
-        );
-      }
-      const earlier = this.ledger.reversalOf(target.id);
-      if (earlier !== undefined) {
-        return yield* Effect.fail(new AlreadyReversed({ target: target.id, by: earlier.source }));
-      }
-      yield* this.#idsFree(event, [event.id]);
-      const entry = this.ledger.append({
-        id: event.id,
-        account: account.id,
-        kind: 'REVERSAL',
-        amount: -target.amount,
-        bookingDay: this.#day,
-        valueDay: event.valueDay,
-        source: event.id,
-        reverses: target.id,
-      });
-      return { event, status: 'REVERSED', entries: [entry] } satisfies Applied;
+      const parts = targets.map((target, i) => ({
+        target,
+        id: targets.length === 1 ? event.id : `${event.id}-${i + 1}`,
+      }));
+      yield* this.#idsFree(
+        event,
+        parts.map((p) => p.id),
+      );
+      const entries = parts.map(({ target, id }) =>
+        this.ledger.append({
+          id,
+          account: account.id,
+          kind: 'REVERSAL',
+          amount: -target.amount,
+          bookingDay: this.#day,
+          valueDay: event.valueDay,
+          source: event.id,
+          reverses: target.id,
+        }),
+      );
+      return { event, status: 'REVERSED', entries } satisfies Applied;
     });
   }
 

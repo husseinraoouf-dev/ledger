@@ -287,6 +287,33 @@ describe('Engine: reversals', () => {
       expect(engine.ledger.balance('ACC-001', { valueDay: 4 })).toBe(47_500);
     }),
   );
+
+  it.effect('reversing a split event by its id reverses every part together', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit({ ...credit('C1', 1, '10.00'), instalments: 3 }); // 3.34 + 3.33 + 3.33
+      const outcome = yield* engine.submit(reverse('R1', 2, 'C1', 1));
+      expect(outcome.entries.map((e) => [e.id, e.amount, e.reverses])).toEqual([
+        ['R1-1', -334, 'C1-1'],
+        ['R1-2', -333, 'C1-2'],
+        ['R1-3', -333, 'C1-3'],
+      ]);
+      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(0);
+    }),
+  );
+
+  it.effect(
+    'a part reversed on its own blocks reversing the whole event, rather than half-reversing it',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        yield* engine.submit({ ...credit('C1', 1, '10.00'), instalments: 3 });
+        yield* engine.submit(reverse('R1', 1, 'C1-2', 1)); // one part, by its entry id
+        const error = yield* Effect.flip(engine.submit(reverse('R2', 1, 'C1', 1)));
+        expect(error).toMatchObject({ _tag: 'AlreadyReversed', target: 'C1-2', by: 'R1' });
+        expect(engine.ledger.balance('ACC-001', { valueDay: 1 })).toBe(667); // only C1-2 undone
+      }),
+  );
 });
 
 /** Events E1..E8 of the stream, for ACC-001. */
