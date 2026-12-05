@@ -53,6 +53,22 @@ export class AlreadyReversed extends Data.TaggedError('AlreadyReversed')<{
   readonly by: string;
 }> {}
 
+/**
+ * An event id already used by a different event, or one that would clash with
+ * an existing ledger entry id. A resend of the *same* event is not an error:
+ * it is answered with the original outcome (idempotency).
+ */
+export class DuplicateEventId extends Data.TaggedError('DuplicateEventId')<{
+  readonly eventId: string;
+  readonly firstDay: number;
+}> {}
+
+/** An authorization id that was already decided, sent again under a new event id. */
+export class AuthorizationIdReused extends Data.TaggedError('AuthorizationIdReused')<{
+  readonly authId: string;
+  readonly eventId: string;
+}> {}
+
 /** Value-dated further back than the back-value limit allows, without a second approval. */
 export class BackValueBeyondLimit extends Data.TaggedError('BackValueBeyondLimit')<{
   readonly eventId: string;
@@ -96,5 +112,7 @@ export type LedgerError =
   | AlreadyReversed
   | ValueDateInFuture
   | BackValueBeyondLimit
+  | DuplicateEventId
+  | AuthorizationIdReused
   | OutsideWindow
   | OverdraftFeeNotConfigured;

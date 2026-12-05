@@ -18,11 +18,15 @@ function describeEvent(outcome: EventOutcome, currencyOf: (id: string) => Curren
         ? `${event._tag.toUpperCase()} ${event.authId} ${event.currency} ${event.amount}`
         : `${event._tag.toUpperCase()} ${event.currency} ${event.amount}`;
   const late = outcome.late ? `  (late: listed for Day ${event.day})` : '';
+  const resent =
+    outcome.duplicateOf === undefined
+      ? ''
+      : `  (resend: already processed on Day ${outcome.duplicateOf}; nothing posted)`;
   const parts =
     outcome.entries.length > 1
       ? `  as ${outcome.entries.map((e) => format(e.amount, currencyOf(e.account))).join(' + ')}`
       : '';
-  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}`;
+  return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}${resent}`;
 }
 
 export function describeError(error: EngineError): string {
@@ -43,6 +47,10 @@ export function describeError(error: EngineError): string {
       return `cannot reverse ${error.target}: ${error.reason}`;
     case 'AlreadyReversed':
       return `${error.target} was already reversed by ${error.by}`;
+    case 'DuplicateEventId':
+      return `${error.eventId} was already used on Day ${error.firstDay} by a different event; nothing posted`;
+    case 'AuthorizationIdReused':
+      return `${error.eventId} reuses ${error.authId}, which was already decided; nothing posted`;
     case 'BackValueBeyondLimit':
       return `${error.eventId} is value-dated Day ${error.valueDay}, ${error.bookingDay - error.valueDay} days back, beyond the ${error.backValueDays}-day limit, without a second approval; nothing posted`;
     case 'ValueDateInFuture':

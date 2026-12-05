@@ -226,3 +226,28 @@ describe('Engine: hold expiry property', () => {
     runs,
   );
 });
+
+/** Everything a resend must not change. */
+const state = (engine: Engine) => ({
+  entries: engine.ledger.entries.map((e) => [e.id, e.amount, e.valueDay, e.bookingDay]),
+  authorizations: engine.authorizations.all(),
+  interest: engine.interest,
+  errors: engine.reports.map((r) => r.errors.length),
+});
+
+describe('Engine: idempotency property', () => {
+  it.effect.prop(
+    'sending every event twice ends exactly like sending it once',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const events = toEvents(s);
+        const once = new Engine(config);
+        yield* once.run(events);
+        const twice = new Engine(config);
+        yield* twice.run(events.flatMap((e) => [e, e]));
+        expect(state(twice)).toEqual(state(once));
+      }),
+    runs,
+  );
+});

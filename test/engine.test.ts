@@ -757,3 +757,72 @@ describe('Engine: hold expiry', () => {
     }),
   );
 });
+
+describe('Engine: idempotency', () => {
+  it.effect('a resend of the same event returns the original outcome and posts nothing', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      yield* engine.submit(debit('D1', 2, '30.00'));
+      const again = yield* engine.submit(credit('C1', 1, '100.00')); // retried on Day 2
+      expect(again).toMatchObject({ status: 'BOOKED', duplicateOf: 1, entries: [] });
+      expect(engine.ledger.entries).toHaveLength(2);
+      expect(engine.ledger.balance('ACC-001', { valueDay: 2 })).toBe(7_000);
+    }),
+  );
+
+  it.effect('a resend of a rejected event gets the same rejection, not a second error', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      const first = yield* Effect.flip(engine.submit(settle('S1', 1, 'Auth-Z', '10.00')));
+      const again = yield* Effect.flip(engine.submit(settle('S1', 1, 'Auth-Z', '10.00')));
+      expect(again).toEqual(first);
+      const day1 = engine.closeDay();
+      expect(day1.errors).toHaveLength(1);
+      expect(day1.events.map((o) => [o.event.id, o.status, o.duplicateOf])).toEqual([
+        ['C1', 'BOOKED', undefined],
+        ['S1', 'REJECTED', undefined],
+        ['S1', 'REJECTED', 1],
+      ]);
+    }),
+  );
+
+  it.effect('a different event under a used id is rejected; the original stands', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      const error = yield* Effect.flip(engine.submit(credit('C1', 1, '999.00')));
+      expect(error).toMatchObject({ _tag: 'DuplicateEventId', eventId: 'C1', firstDay: 1 });
+      expect(engine.ledger.balance('ACC-001', { valueDay: 1 })).toBe(10_000);
+      // The original is still what a true resend is compared with.
+      const again = yield* engine.submit(credit('C1', 1, '100.00'));
+      expect(again.duplicateOf).toBe(1);
+    }),
+  );
+
+  it.effect('an authorization id reused under a new event id is rejected, not a crash', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      yield* engine.submit(authorize('A1', 1, 'Auth-1', '10.00'));
+      const error = yield* Effect.flip(engine.submit(authorize('A2', 1, 'Auth-1', '20.00')));
+      expect(error).toMatchObject({
+        _tag: 'AuthorizationIdReused',
+        authId: 'Auth-1',
+        eventId: 'A2',
+      });
+      expect(engine.authorizations.activeHolds('ACC-001')).toBe(1_000);
+    }),
+  );
+
+  it.effect('an event id that clashes with an instalment entry id is rejected, not a crash', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit({ ...credit('C1', 1, '30.00'), instalments: 3 }); // C1-1, C1-2, C1-3
+      const error = yield* Effect.flip(engine.submit(credit('C1-2', 1, '5.00')));
+      expect(error._tag).toBe('DuplicateEventId');
+      expect(engine.ledger.balance('ACC-001', { valueDay: 1 })).toBe(3_000);
+    }),
+  );
+});

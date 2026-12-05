@@ -415,3 +415,17 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
 - **NUMBERS:** why 7 days, with the network sources; why half changes nothing here; what under 2 days would do, and the risk in each direction.
 - **AMBIGUITIES:** item 24 updated (the model now expires holds). New item 40: when a hold expires, and reject vs post-and-flag for a late presentment.
 - **README:** the Authorizations row lists EXPIRED and late presentments.
+
+**08:38 — Idempotent event handling.** Before this, a repeated event id crashed the engine: `duplicate entry id` from the ledger, or `already decided` from the authorization book. Real payment messages get delivered more than once (network retries, a timeout then a resend, a file uploaded twice), so this has to be defined behaviour.
+
+- The engine remembers every processed event by id, with its outcome.
+- **The same event again** is a resend. It returns the original outcome, marked `duplicateOf` (the day first processed), posts nothing, and isn't counted as a second error. That applies to a resend of a rejected event too: it gets the same rejection.
+- **A different event under a used id** is rejected with the typed `DuplicateEventId`. That is a conflict, not a retry. The original stays the reference for later resends.
+- **An authorization id reused under a new event id** is rejected with `AuthorizationIdReused`.
+- **An event id that clashes with an existing entry id** (for example an event named `C1-2` after C1 was split into C1-1 to C1-3) is rejected with `DuplicateEventId` instead of crashing.
+- "Same event" means the same content: compared on a canonical form with keys sorted.
+- The report marks a resend: `(resend: already processed on Day N; nothing posted)`.
+- **Tests:** five unit tests, and one property: sending every event of a random stream twice ends exactly like sending it once (entries, authorizations, interest, and errors per day).
+  - Mutation check (remembered ids ignored): 4 tests fail, including the property.
+  - Deep run: 5,000 streams per property, all pass. 95 tests.
+  - Replay byte-identical.

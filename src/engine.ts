@@ -31,6 +31,8 @@ import {
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
+  DuplicateEventId,
+  AuthorizationIdReused,
   OverdraftFeeNotConfigured,
   ReversalTargetInvalid,
   UnknownAccount,
@@ -124,6 +126,8 @@ export interface EventOutcome {
   readonly late: boolean;
   readonly entries: ReadonlyArray<Entry>;
   readonly error?: EngineError;
+  /** Set on a resend of an event already processed: the day it was first processed. Nothing new is posted. */
+  readonly duplicateOf?: Day;
 }
 
 type Applied = Omit<EventOutcome, 'late'>;
@@ -160,6 +164,16 @@ export interface DayReport {
   readonly backValued: ReadonlyArray<BackValueException>;
 }
 
+/** A stable text form of an event (keys sorted), to tell a resend from a different event. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export class Engine {
   readonly ledger = new Ledger();
   readonly authorizations = new AuthorizationBook();
@@ -182,6 +196,8 @@ export class Engine {
    * back-valued entries that is just today, however long the history.
    */
   readonly #touchedFrom = new Map<AccountId, Day>();
+  /** Every event processed so far, by id, with its outcome: answers resends (idempotency). */
+  readonly #processed = new Map<string, { event: Event; outcome: EventOutcome; day: Day }>();
   /** Approved holds by the day they expire, so a close finds them without a scan. */
   readonly #expiringOn = new Map<Day, string[]>();
 
@@ -213,6 +229,8 @@ export class Engine {
    */
   submit(event: Event): Effect.Effect<EventOutcome, EngineError> {
     return Effect.gen({ self: this }, function* () {
+      const seen = this.#processed.get(event.id);
+      if (seen !== undefined) return yield* this.#resend(event, seen);
       if (event.day < FIRST_DAY || event.day > this.#config.lastDay) {
         return yield* this.#reject(event, new OutsideWindow({ eventId: event.id, day: event.day }));
       }
@@ -223,6 +241,7 @@ export class Engine {
       if (Result.isFailure(applied)) return yield* this.#reject(event, applied.failure, late);
       const outcome: EventOutcome = { ...applied.success, late };
       this.#outcomes.push(outcome);
+      this.#processed.set(event.id, { event, outcome, day: this.#day });
       this.#recordBackValue(outcome);
       for (const e of outcome.entries) {
         const from = this.#touchedFrom.get(e.account);
@@ -253,9 +272,48 @@ export class Engine {
   }
 
   #reject(event: Event, error: EngineError, late = false): Effect.Effect<never, EngineError> {
-    this.#outcomes.push({ event, status: 'REJECTED', late, entries: [], error });
+    const outcome: EventOutcome = { event, status: 'REJECTED', late, entries: [], error };
+    this.#outcomes.push(outcome);
     this.#dayErrors.push(error);
+    // A rejection is an outcome too: a resend gets the same answer, not a second try.
+    // A clash on the id itself is not remembered, so it can't shadow the original.
+    if (error._tag !== 'DuplicateEventId') {
+      this.#processed.set(event.id, { event, outcome, day: this.#day });
+    }
     return Effect.fail(error);
+  }
+
+  /**
+   * An event id seen before. The same event again is a resend: answer with the
+   * original outcome, post nothing, and don't count a second error. A different
+   * event under the same id is a conflict, rejected with DuplicateEventId.
+   */
+  #resend(
+    event: Event,
+    seen: { event: Event; outcome: EventOutcome; day: Day },
+  ): Effect.Effect<EventOutcome, EngineError> {
+    if (canonical(event) !== canonical(seen.event)) {
+      return this.#reject(event, new DuplicateEventId({ eventId: event.id, firstDay: seen.day }));
+    }
+    const { status, error } = seen.outcome;
+    const outcome: EventOutcome = {
+      event,
+      status,
+      late: false,
+      entries: [],
+      duplicateOf: seen.day,
+      ...(error === undefined ? {} : { error }),
+    };
+    this.#outcomes.push(outcome);
+    return error === undefined ? Effect.succeed(outcome) : Effect.fail(error);
+  }
+
+  /** Fail if any of these entry ids is already in the ledger (e.g. an event named like an instalment). */
+  #idsFree(event: Event, ids: ReadonlyArray<string>): Effect.Effect<void, DuplicateEventId> {
+    const taken = ids.map((id) => this.ledger.find(id)).find((e) => e !== undefined);
+    return taken === undefined
+      ? Effect.void
+      : Effect.fail(new DuplicateEventId({ eventId: event.id, firstDay: taken.bookingDay }));
   }
 
   #account(
@@ -320,9 +378,11 @@ export class Engine {
       const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
       const sign = kind === 'CREDIT' ? 1 : -1;
       const parts = split(amount, instalments);
+      const ids = parts.map((_, i) => (parts.length === 1 ? event.id : `${event.id}-${i + 1}`));
+      yield* this.#idsFree(event, ids);
       const entries = parts.map((part, i) =>
         this.ledger.append({
-          id: parts.length === 1 ? event.id : `${event.id}-${i + 1}`,
+          id: ids[i] ?? event.id,
           account: account.id,
           kind,
           amount: sign * part,
@@ -342,6 +402,11 @@ export class Engine {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
+      if (this.authorizations.get(event.authId) !== undefined) {
+        return yield* Effect.fail(
+          new AuthorizationIdReused({ authId: event.authId, eventId: event.id }),
+        );
+      }
       const { approved, after } = decide(this.available(account.id), amount);
       this.authorizations.recordDecision({
         authId: event.authId,
@@ -367,6 +432,7 @@ export class Engine {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
       yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
+      yield* this.#idsFree(event, [event.id]);
       const entry = this.ledger.append({
         id: event.id,
         account: account.id,
@@ -416,6 +482,7 @@ export class Engine {
       if (earlier !== undefined) {
         return yield* Effect.fail(new AlreadyReversed({ target: target.id, by: earlier.source }));
       }
+      yield* this.#idsFree(event, [event.id]);
       const entry = this.ledger.append({
         id: event.id,
         account: account.id,
