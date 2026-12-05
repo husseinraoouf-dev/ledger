@@ -96,10 +96,23 @@ export class ValueDateInFuture extends Data.TaggedError('ValueDateInFuture')<{
   readonly bookingDay: Day;
 }> {}
 
-/** An event dated outside the Day 1 .. Day 6 window. */
+/** An event whose day or value day is not a whole day inside the window. */
 export class OutsideWindow extends Data.TaggedError('OutsideWindow')<{
   readonly eventId: string;
-  readonly day: Day;
+  /** Which date is wrong. */
+  readonly field: 'day' | 'valueDay';
+  readonly value: number;
+}> {}
+
+/** An event submitted after every day of the window has closed. */
+export class WindowClosed extends Data.TaggedError('WindowClosed')<{
+  readonly eventId: string;
+}> {}
+
+/** An event id in the namespace the engine uses for its own entries (fees, interest). */
+export class ReservedEventId extends Data.TaggedError('ReservedEventId')<{
+  readonly eventId: string;
+  readonly prefix: string;
 }> {}
 
 /**
@@ -128,4 +141,6 @@ export type LedgerError =
   | EventTooOld
   | AuthorizationIdReused
   | OutsideWindow
+  | WindowClosed
+  | ReservedEventId
   | OverdraftFeeNotConfigured;

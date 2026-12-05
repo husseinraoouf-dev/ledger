@@ -32,6 +32,8 @@ import {
   CurrencyMismatch,
   type LedgerError,
   OutsideWindow,
+  ReservedEventId,
+  WindowClosed,
   EventTooOld,
   DuplicateEventId,
   AuthorizationIdReused,
@@ -208,6 +210,17 @@ function contentHash(event: Event): string {
   return createHash('sha256').update(canonical(event)).digest('hex');
 }
 
+/** Rejections that don't spend the event id (see #reject). */
+const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
+  'DuplicateEventId',
+  'EventTooOld',
+  'OutsideWindow',
+  'ReservedEventId',
+]);
+
+/** Id prefixes of the entries the engine writes itself; event ids may not use them. */
+const RESERVED_ID_PREFIXES = ['FEE:', 'FEE-REVERSAL:', 'INTEREST:'] as const;
+
 /** What is remembered per processed event id. */
 interface Processed {
   readonly hash: string;
@@ -275,8 +288,14 @@ export class Engine {
    */
   submit(event: Event): Effect.Effect<EventOutcome, EngineError> {
     return Effect.gen({ self: this }, function* () {
-      // The cut comes first: below it an id may already be forgotten, so the
-      // answer must not depend on whether it still is.
+      // Nothing can be booked once every day has closed. Not a day's outcome:
+      // there is no day left to report it on.
+      if (this.#closed) return yield* Effect.fail(new WindowClosed({ eventId: event.id }));
+      // Malformed events next: they never reach the ledger or the id map.
+      const malformed = this.#malformed(event);
+      if (malformed !== undefined) return yield* this.#reject(event, malformed);
+      // The cut comes before the resend check: below it an id may already be
+      // forgotten, so the answer must not depend on whether it still is.
       const retention = this.#config.idempotencyRetentionDays;
       if (retention !== undefined && event.day < this.#day - retention) {
         return yield* this.#reject(
@@ -286,14 +305,7 @@ export class Engine {
       }
       const seen = this.#processed.get(event.id);
       if (seen !== undefined) return yield* this.#resend(event, seen);
-      if (event.day < FIRST_DAY || event.day > this.#config.lastDay) {
-        return yield* this.#reject(event, new OutsideWindow({ eventId: event.id, day: event.day }));
-      }
-      while (!this.#closed && this.#day < event.day) this.closeDay();
-      if (this.#closed) {
-        // Every day of the window has closed: there is no day left to book it on.
-        return yield* this.#reject(event, new OutsideWindow({ eventId: event.id, day: event.day }));
-      }
+      while (this.#day < event.day) this.closeDay();
       const late = event.day < this.#day;
       const applied = yield* Effect.result(this.#apply(event));
       if (Result.isFailure(applied)) return yield* this.#reject(event, applied.failure, late);
@@ -329,13 +341,32 @@ export class Engine {
     );
   }
 
+  /**
+   * Structural checks every event must pass: whole days inside the window, and
+   * an id outside the namespace the engine uses for its own entries. (A value
+   * day after the event's own day is refused later, as ValueDateInFuture.)
+   */
+  #malformed(event: Event): OutsideWindow | ReservedEventId | undefined {
+    const inWindow = (d: number) =>
+      Number.isInteger(d) && d >= FIRST_DAY && d <= this.#config.lastDay;
+    if (!inWindow(event.day)) {
+      return new OutsideWindow({ eventId: event.id, field: 'day', value: event.day });
+    }
+    if (!inWindow(event.valueDay)) {
+      return new OutsideWindow({ eventId: event.id, field: 'valueDay', value: event.valueDay });
+    }
+    const prefix = RESERVED_ID_PREFIXES.find((p) => event.id.startsWith(p));
+    return prefix === undefined ? undefined : new ReservedEventId({ eventId: event.id, prefix });
+  }
+
   #reject(event: Event, error: EngineError, late = false): Effect.Effect<never, EngineError> {
     const outcome: EventOutcome = { event, status: 'REJECTED', late, entries: [], error };
     this.#outcomes.push(outcome);
     this.#dayErrors.push(error);
     // A rejection is an outcome too: a resend gets the same answer, not a second try.
     // A clash on the id itself is not remembered, so it can't shadow the original.
-    if (error._tag !== 'DuplicateEventId' && error._tag !== 'EventTooOld') {
+    // Neither is a malformed event: it was never accepted, so its id isn't spent.
+    if (!NOT_REMEMBERED.has(error._tag)) {
       this.#remember(event, outcome);
     }
     return Effect.fail(error);

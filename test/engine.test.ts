@@ -924,3 +924,56 @@ describe('Engine: event amounts must be positive and unsigned', () => {
     }),
   );
 });
+
+describe('Engine: event dates and ids are validated before anything else', () => {
+  it.effect('days and value days must be whole days inside the window', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      const cases: ReadonlyArray<readonly [Event, 'day' | 'valueDay']> = [
+        [credit('D0', 0, '1.00', 0), 'day'],
+        [credit('D7', 7, '1.00', 1), 'day'],
+        [credit('DF', 1.5, '1.00', 1), 'day'],
+        [credit('DN', Number.NaN, '1.00', 1), 'day'],
+        [credit('V0', 1, '1.00', 0), 'valueDay'],
+        [credit('VM', 1, '1.00', -1), 'valueDay'],
+        [credit('VF', 2, '1.00', 1.5), 'valueDay'],
+      ];
+      for (const [event, field] of cases) {
+        const error = yield* Effect.flip(engine.submit(event));
+        expect(error).toMatchObject({ _tag: 'OutsideWindow', eventId: event.id, field });
+      }
+      expect(engine.ledger.entries).toHaveLength(0);
+      expect(engine.day).toBe(1); // a bad day never closes days on its way
+    }),
+  );
+
+  it.effect('event ids may not use the prefixes of entries the engine writes', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const id of [
+        'FEE:ACC-001:value-day-1:booked-day-1',
+        'FEE-REVERSAL:x',
+        'INTEREST:ACC-001:day-6',
+      ]) {
+        const error = yield* Effect.flip(engine.submit(credit(id, 1, '1.00')));
+        expect(error._tag).toBe('ReservedEventId');
+      }
+      // The overdraft that would have collided with the first id now closes normally.
+      yield* engine.submit(debit('D1', 1, '50.00'));
+      expect(engine.closeDay().accounts[0]?.fees).toHaveLength(1);
+    }),
+  );
+
+  it.effect(
+    'after the last close an event is refused as WindowClosed, outside any day report',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(config);
+        const reports = yield* engine.run([credit('C1', 1, '1.00')]);
+        const error = yield* Effect.flip(engine.submit(credit('C2', 6, '1.00')));
+        expect(error).toMatchObject({ _tag: 'WindowClosed', eventId: 'C2' });
+        expect(engine.reports).toHaveLength(reports.length);
+        expect(engine.reports.at(-1)?.errors).toEqual([]);
+      }),
+  );
+});

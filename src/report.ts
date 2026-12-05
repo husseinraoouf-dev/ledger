@@ -67,8 +67,12 @@ export function describeError(error: EngineError): string {
       return `${error.eventId} is value-dated Day ${error.valueDay}, ${error.bookingDay - error.valueDay} days back, beyond the ${error.backValueDays}-day limit, without a second approval; nothing posted`;
     case 'ValueDateInFuture':
       return `${error.eventId} is value-dated Day ${error.valueDay}, after its booking day ${error.bookingDay}`;
+    case 'WindowClosed':
+      return `${error.eventId} arrived after the last day closed; nothing posted`;
+    case 'ReservedEventId':
+      return `${error.eventId} uses the id prefix "${error.prefix}", reserved for entries the engine writes; nothing posted`;
     case 'OutsideWindow':
-      return `${error.eventId} is dated Day ${error.day}, outside the window`;
+      return `${error.eventId} has ${error.field === 'day' ? 'day' : 'value day'} ${error.value}, not a whole day in the window; nothing posted`;
     case 'OverdraftFeeNotConfigured':
       return `${error.account} negative on Day ${error.valueDay}, but no overdraft fee is defined in ${error.currency}`;
     case 'InvalidAmount':

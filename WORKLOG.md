@@ -543,3 +543,16 @@ The fix:
 - **Current figures from today's `pnpm scale`:** 30 days 0.8 s, 100× 1.7 s, about 27 µs per event with the control report on or off. (The earlier quote was 1.5 s and 24 µs; validation and the index changed the mix slightly, and this machine varies by about 15% between runs.)
 - **§3 gains the ending the model really has:** still APPROVED at the end of the window, held until decision day + 7. Merchant cancellation is marked "not modelled".
 - Re-rendered and checked: still 3 pages.
+
+**09:56 — Dates and ids are validated before anything else (second review round).** I re-ran both reviewers on the updated repo. The quality review found, and I reproduced, three more input gaps:
+
+- **Dates weren't checked as whole days inside the window.** `valueDay: 0`, `valueDay: 1.5` and `day: NaN` were all booked. A fractional value day then vanished from the per-day balances and crashed the Day 6 capitalization check.
+- **An event id could use the engine's own prefixes.** A credit named `FEE:ACC-001:value-day-1:booked-day-1` crashed the next close with `duplicate entry id`.
+- **An event submitted after the last close was rejected silently,** into a buffer no report reads, and the message called Day 6 "outside the window".
+
+The fix:
+
+- `#malformed` runs first. It requires `day` and `valueDay` to be integers from Day 1 to the last day; the typed `OutsideWindow` now says which field failed and its value. It also refuses ids starting with `FEE:`, `FEE-REVERSAL:` or `INTEREST:` (`ReservedEventId`).
+- Rejected malformed events don't spend their id, so a corrected event can reuse it.
+- After the last close, `submit` fails with `WindowClosed` and writes nothing to any day's buffers.
+- Three tests (seven bad dates; three reserved ids, plus the colliding overdraft now closing normally; WindowClosed outside any report). 106 tests, replay byte-identical.
