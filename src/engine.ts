@@ -55,6 +55,13 @@ export interface EngineConfig {
   readonly dailyInterest: { readonly numerator: number; readonly denominator: number };
   readonly lastDay: Day;
   /**
+   * How many days an approved hold stays valid without a settlement. At the
+   * close of day `decidedDay + holdExpiryDays` it expires and is released. A
+   * settlement that still arrives later is posted and flagged (late
+   * presentment). Unset: holds never expire.
+   */
+  readonly holdExpiryDays?: number;
+  /**
    * The back-valuation control, shaped like a core banking "back value days"
    * limit. An entry may be value-dated up to `backValueDays` before its booking
    * day as normal. Beyond that it needs a second approval (`event.approval`):
@@ -175,6 +182,8 @@ export class Engine {
    * back-valued entries that is just today, however long the history.
    */
   readonly #touchedFrom = new Map<AccountId, Day>();
+  /** Approved holds by the day they expire, so a close finds them without a scan. */
+  readonly #expiringOn = new Map<Day, string[]>();
 
   constructor(config: EngineConfig) {
     this.#config = config;
@@ -343,6 +352,11 @@ export class Engine {
         availableAfter: after,
         atLedgerSeq: this.ledger.entries.length,
       });
+      const expiry = this.#config.holdExpiryDays;
+      if (approved && expiry !== undefined) {
+        const on = this.#day + expiry;
+        this.#expiringOn.set(on, [...(this.#expiringOn.get(on) ?? []), event.authId]);
+      }
       return { event, status: approved ? 'APPROVED' : 'DECLINED', entries: [] } satisfies Applied;
     });
   }
@@ -461,6 +475,8 @@ export class Engine {
   closeDay(): DayReport {
     if (this.#closed) throw new Error('window already closed');
     const day = this.#day;
+    // Before the accounts close, so their available balance reflects the release.
+    this.#expireHolds(day);
     const report: DayReport = {
       day,
       events: this.#outcomes,
@@ -476,6 +492,16 @@ export class Engine {
     if (day >= this.#config.lastDay) this.#closed = true;
     else this.#day = day + 1;
     return report;
+  }
+
+  /** Release every approved hold whose validity runs out at this close. */
+  #expireHolds(today: Day): void {
+    for (const authId of this.#expiringOn.get(today) ?? []) {
+      if (this.authorizations.get(authId)?.status === 'APPROVED') {
+        this.authorizations.recordExpiry(authId, today);
+      }
+    }
+    this.#expiringOn.delete(today);
   }
 
   #closeAccount(account: Account, today: Day): AccountDayReport {

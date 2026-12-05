@@ -195,3 +195,34 @@ describe('Engine: reversal property', () => {
     runs,
   );
 });
+
+describe('Engine: hold expiry property', () => {
+  it.effect.prop(
+    'no hold outlives its expiry, and active holds always equal the open authorizations',
+    { s: steps(), expiry: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })) },
+    ({ s, expiry }) =>
+      Effect.gen(function* () {
+        const engine = new Engine({ ...config, holdExpiryDays: expiry });
+        const check = () => {
+          let open = 0;
+          for (const auth of engine.authorizations.all()) {
+            if (auth.status !== 'APPROVED') continue;
+            open += auth.held;
+            // Still open only while its expiry close hasn't happened yet.
+            const closedThrough = engine.closed ? engine.day : engine.day - 1;
+            expect(auth.decidedDay + expiry).toBeGreaterThan(closedThrough);
+          }
+          expect(engine.authorizations.activeHolds(ACC)).toBe(open);
+        };
+        for (const event of toEvents(s)) {
+          yield* Effect.result(engine.submit(event));
+          check();
+        }
+        while (!engine.closed) {
+          engine.closeDay();
+          check();
+        }
+      }),
+    runs,
+  );
+});

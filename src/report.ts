@@ -62,6 +62,12 @@ function describeAuthorization(auth: Authorization, currency: Currency): string 
     const before = auth.availableAfter + auth.held;
     return `  ${auth.authId}  DECLINED on Day ${auth.decidedDay}: available ${format(before, currency)} - ${format(auth.held, currency)} = ${format(auth.availableAfter, currency)} < 0`;
   }
+  if (auth.status === 'EXPIRED') {
+    return `  ${auth.authId}  EXPIRED on Day ${auth.expiredDay}: approved on Day ${auth.decidedDay}, never settled; hold ${held} released`;
+  }
+  if (auth.status === 'SETTLED' && auth.latePresentment === true) {
+    return `  ${auth.authId}  SETTLED on Day ${auth.settledDay} after its hold expired on Day ${auth.expiredDay}: ${format(auth.settledAmount ?? 0, currency)} posted (LATE PRESENTMENT, flagged)`;
+  }
   if (auth.status === 'SETTLED') {
     return `  ${auth.authId}  SETTLED on Day ${auth.settledDay}: held ${held}, settled ${format(auth.settledAmount ?? 0, currency)}, released ${format(auth.released ?? 0, currency)}`;
   }

@@ -14,6 +14,9 @@ export const config: EngineConfig = {
   overdraftFee: { AED: 2_500 }, // AED 25.00
   dailyInterest: { numerator: 4, denominator: 10_000 }, // 0.04% per day
   lastDay: 6,
+  // Holds expire 7 days after approval (Mastercard final authorization; Visa uses
+  // 5 for most card-present purchases). Nothing in a six-day window expires.
+  holdExpiryDays: 7,
   // Any back-valued entry is beyond the limit and needs a second approval. The
   // stream carries none, so the limit runs as 'override': E7, E9 and E10 are
   // posted and flagged. 'error' would reject all three. See NUMBERS.md.

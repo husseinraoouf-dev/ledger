@@ -395,3 +395,17 @@ Doc changes:
 Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopped run is consistent with quadratic-or-worse growth.
 
 **16:40 — Corrected the timestamps of the entries from 14:47 onward.** I had been writing those times as estimates instead of reading the clock, and they ran ahead of reality by up to four and a half hours (the 100× entry said 21:15; it was 16:40). Each entry was committed together with the work it describes, so each one now carries its commit's time from `git log`. The content of the entries is unchanged. From here on, each entry's time comes from `date` when it is written.
+
+## 2026-12-05
+
+**08:34 — Hold expiry, with late presentments posted and flagged.** Card networks limit how long an issuer may keep an unsettled hold: about 7 days for a Mastercard final authorization (30 for a pre-authorization), and 5 days for most Visa card-present purchases (30 for lodging and rentals). Before this, our holds never expired, so "never settled" meant held forever.
+
+- New config `holdExpiryDays`; the spec's config uses **7**. At the close of `decidedDay + N`, an approved hold still open is released, with status **EXPIRED**. Expiries run before the accounts close, so that close's available balance already reflects the release.
+- Each close finds its expiring holds through an index by expiry day, not a scan.
+- **Late presentment:** a settlement against an expired authorization is still posted, because the issuer generally still owes the network. The authorization becomes SETTLED with `latePresentment: true`, and the report flags it. The hold was already released at expiry, so it isn't released a second time. A late presentment larger than the hold is still refused.
+- **Replay:** byte-identical at 7, and also at 3 and 2. Only an expiry under 2 days changes anything (1 day: Auth-A expires on Day 3 and its Day 4 settlement becomes a flagged late presentment). Even then the ledger is unchanged; only Day 3's available balance (650.00 instead of 450.00) and Auth-A's status differ.
+- **Tests:**
+  - four unit tests: expiry and release; settlement before expiry; a late presentment posted with no double release; an oversized late presentment refused;
+  - one property on random streams with expiry 0–4: no hold outlives its expiry, and active holds always equal the open authorizations.
+  - Mutation check (expiry switched off): 3 tests fail, including the property.
+  - Deep run: 5,000 streams per property, all pass. 89 tests.

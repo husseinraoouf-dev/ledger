@@ -9,8 +9,10 @@
 //   requested -> DECLINED                    (no hold placed)
 //   requested -> APPROVED (hold placed)
 //             -> SETTLED  (money posted to the ledger, the whole hold released)
-// Other real-world endings (expiry, merchant cancellation, partial or
-// multiple settlements) are out of scope and discussed in the architecture doc.
+//             -> EXPIRED  (never settled in time: hold released at day close)
+//                -> SETTLED (late presentment: posted anyway and flagged, no hold left)
+// Other real-world endings (merchant cancellation, multiple settlements)
+// are out of scope and discussed in the architecture doc.
 
 import { Effect } from 'effect';
 import {
@@ -22,7 +24,7 @@ import {
 import type { AccountId, Day } from './ledger.ts';
 import type { Minor } from './money.ts';
 
-export type AuthStatus = 'APPROVED' | 'DECLINED' | 'SETTLED';
+export type AuthStatus = 'APPROVED' | 'DECLINED' | 'SETTLED' | 'EXPIRED';
 
 export type AuthRecord =
   | {
@@ -44,6 +46,12 @@ export type AuthRecord =
       readonly day: Day;
       /** Part of the hold that was not used by the settlement and goes back to available. */
       readonly released: Minor;
+    }
+  | {
+      /** The hold's validity period ran out without a settlement. */
+      readonly type: 'EXPIRED';
+      readonly authId: string;
+      readonly day: Day;
     };
 
 /** Derived view of one authorization. */
@@ -59,6 +67,10 @@ export interface Authorization {
   readonly settledAmount?: Minor;
   readonly settledDay?: Day;
   readonly released?: Minor;
+  /** Day the hold expired and was released, if it did. */
+  readonly expiredDay?: Day;
+  /** Settled after its hold had expired: posted anyway, and flagged. */
+  readonly latePresentment?: boolean;
 }
 
 /**
@@ -90,7 +102,7 @@ export class AuthorizationBook {
     return [...this.#view.values()];
   }
 
-  /** Sum of holds that are approved and not yet settled. */
+  /** Sum of holds that are approved and not yet settled or expired. */
   activeHolds(account: AccountId): Minor {
     return this.#holds.get(account) ?? 0;
   }
@@ -109,16 +121,23 @@ export class AuthorizationBook {
         decidedAtSeq: r.atLedgerSeq,
       };
       if (r.approved) this.#holds.set(r.account, this.activeHolds(r.account) + r.amount);
+    } else if (r.type === 'EXPIRED') {
+      if (before === undefined) throw new Error(`expiry record for unknown ${r.authId}`);
+      auth = { ...before, status: 'EXPIRED', expiredDay: r.day };
+      this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
     } else {
       if (before === undefined) throw new Error(`settlement record for unknown ${r.authId}`);
+      const late = before.status === 'EXPIRED';
       auth = {
         ...before,
         status: 'SETTLED',
         settledAmount: r.amount,
         settledDay: r.day,
         released: r.released,
+        ...(late ? { latePresentment: true } : {}),
       };
-      this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
+      // An expired hold was already released; only a live one comes off now.
+      if (!late) this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
     }
     this.#view.set(r.authId, auth);
     return auth;
@@ -134,10 +153,19 @@ export class AuthorizationBook {
     return this.#apply(frozen);
   }
 
+  /** Release an approved hold whose validity period has run out. */
+  recordExpiry(authId: string, day: Day): Authorization {
+    if (this.get(authId)?.status !== 'APPROVED') throw new Error(`expiring ${authId}: not open`);
+    const frozen: AuthRecord = Object.freeze({ type: 'EXPIRED', authId, day });
+    this.#log.push(frozen);
+    return this.#apply(frozen);
+  }
+
   /**
    * Check that a settlement may proceed against this authorization.
-   * Fails with a typed error if the authorization is unknown, not open,
-   * on another account, or smaller than the settlement.
+   * Fails with a typed error if the authorization is unknown, declined or
+   * already settled, on another account, or smaller than the settlement.
+   * An expired authorization may still be settled: a late presentment.
    */
   validateSettlement(
     authId: string,
@@ -152,7 +180,7 @@ export class AuthorizationBook {
   > {
     const auth = this.get(authId);
     if (auth === undefined) return Effect.fail(new UnknownAuthorization({ authId }));
-    if (auth.status !== 'APPROVED') {
+    if (auth.status !== 'APPROVED' && auth.status !== 'EXPIRED') {
       return Effect.fail(new AuthorizationNotOpen({ authId, status: auth.status }));
     }
     if (auth.account !== account) {
@@ -170,16 +198,21 @@ export class AuthorizationBook {
     return Effect.succeed(auth);
   }
 
-  /** Record a validated settlement. The whole hold is released; the unused part goes back to available. */
+  /**
+   * Record a validated settlement. A live hold is released in full; the unused
+   * part goes back to available. An expired hold was released already (0 now).
+   */
   recordSettlement(authId: string, amount: Minor, day: Day): Authorization {
     const auth = this.get(authId);
-    if (auth?.status !== 'APPROVED') throw new Error(`settling ${authId} without validation`);
+    if (auth?.status !== 'APPROVED' && auth?.status !== 'EXPIRED') {
+      throw new Error(`settling ${authId} without validation`);
+    }
     const frozen: AuthRecord = Object.freeze({
       type: 'SETTLED',
       authId,
       amount,
       day,
-      released: auth.held - amount,
+      released: auth.status === 'APPROVED' ? auth.held - amount : 0,
     });
     this.#log.push(frozen);
     return this.#apply(frozen);

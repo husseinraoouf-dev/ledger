@@ -688,3 +688,72 @@ describe('Engine: back-valuation control', () => {
     }),
   );
 });
+
+describe('Engine: hold expiry', () => {
+  const expiring: EngineConfig = { ...config, holdExpiryDays: 2 };
+
+  it.effect('an unsettled hold expires at the close of decided day + N and is released', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(expiring);
+      yield* engine.submit(credit('C1', 1, '500.00'));
+      yield* engine.submit(authorize('A1', 2, 'Auth-1', '200.00'));
+      engine.closeDay(); // Day 2: hold active
+      const day3 = engine.closeDay();
+      expect(day3.accounts[0]?.available).toBe(30_000); // still held through Day 3
+      const day4 = engine.closeDay(); // 2 + 2 = Day 4: expires at this close
+      expect(engine.authorizations.get('Auth-1')).toMatchObject({
+        status: 'EXPIRED',
+        expiredDay: 4,
+      });
+      expect(day4.accounts[0]?.activeHolds).toBe(0);
+      expect(day4.accounts[0]?.available).toBe(50_000);
+    }),
+  );
+
+  it.effect('a settlement before expiry is ordinary; the expiry then does nothing', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(expiring);
+      yield* engine.submit(credit('C1', 1, '500.00'));
+      yield* engine.submit(authorize('A1', 2, 'Auth-1', '200.00'));
+      yield* engine.submit(settle('S1', 3, 'Auth-1', '150.00'));
+      engine.closeDay();
+      engine.closeDay();
+      expect(engine.authorizations.get('Auth-1')).toMatchObject({
+        status: 'SETTLED',
+        released: 5_000,
+      });
+      expect(engine.authorizations.get('Auth-1')?.latePresentment).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'a late presentment after expiry is posted and flagged, and no hold is released twice',
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine(expiring);
+        yield* engine.submit(credit('C1', 1, '500.00'));
+        yield* engine.submit(authorize('A1', 2, 'Auth-1', '200.00'));
+        const outcome = yield* engine.submit(settle('S1', 5, 'Auth-1', '150.00')); // expired on Day 4
+        expect(outcome.status).toBe('SETTLED');
+        expect(engine.ledger.find('S1')?.amount).toBe(-15_000);
+        expect(engine.authorizations.get('Auth-1')).toMatchObject({
+          status: 'SETTLED',
+          latePresentment: true,
+          expiredDay: 4,
+          released: 0,
+        });
+        expect(engine.authorizations.activeHolds('ACC-001')).toBe(0); // not -200.00
+        expect(engine.available('ACC-001')).toBe(35_000);
+      }),
+  );
+
+  it.effect('a late presentment larger than the expired hold is still refused', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(expiring);
+      yield* engine.submit(credit('C1', 1, '500.00'));
+      yield* engine.submit(authorize('A1', 2, 'Auth-1', '200.00'));
+      const error = yield* Effect.flip(engine.submit(settle('S1', 5, 'Auth-1', '250.00')));
+      expect(error._tag).toBe('SettlementExceedsHold');
+    }),
+  );
+});
