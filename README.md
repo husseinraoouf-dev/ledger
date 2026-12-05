@@ -3,13 +3,15 @@
 An in-memory account ledger core. It covers value-dated entries, authorization holds, overdraft fees and daily interest with capitalization.
 There is no web layer, persistence, UI or database. The ledger is exercised by replaying a fixed six-day event stream (Day 1 to Day 6) and by a test suite.
 
+"The spec" in these docs is the source document: it gives the accounts, the rules (overdraft fee, daily interest, currency precision, the approval rule), the event stream E1–E10 (in `src/stream.ts`), and eight acceptance criteria. Some criteria are wrong on purpose; [REJECTED.md](REJECTED.md) lists all eight with a verdict for each.
+
 ## Run it
 
-The toolchain is pinned in `mise.toml` (Node 26.14.0, pnpm 12.26.0, nub 0.11.3). Every npm dependency is pinned to an exact version.
+The toolchain is pinned in `mise.toml` (Node 26.14.0, pnpm 12.26.0, nub 0.11.3; pandoc and typst only for `pnpm pdf`). Every npm dependency is pinned to an exact version.
 
 ```sh
-mise install          # installs the pinned Node, pnpm and nub
-pnpm install          # installs dependencies from pnpm-lock.yaml
+mise trust && mise install        # trust this repo's mise.toml, then install the pinned tools
+pnpm install --frozen-lockfile    # exactly the versions in pnpm-lock.yaml
 
 pnpm replay           # replays the event stream and prints each day's report
 pnpm test             # the main test suite (green)
@@ -65,7 +67,7 @@ Compare it with the per-day sections to see what the back-valued events changed.
 ## Tests
 
 - `test/criteria.test.ts` has one test per acceptance criterion, named with its verdict (`ACCEPTED` or `REFUSED`). Refused criteria assert what the ledger does instead. The reasons are in [REJECTED.md](REJECTED.md).
-- `test/stream.test.ts` replays the whole stream and pins every printed number.
+- `test/stream.test.ts` replays the whole stream and checks the key numbers and outcomes; `test/replay.test.ts` pins the entire printed output, line for line, against `test/snapshots/replay.txt`.
 - `test/money.test.ts`, `ledger.test.ts`, `authorizations.test.ts` and `engine.test.ts` are unit tests for each module.
 - `test/money.properties.test.ts` and `test/engine.properties.test.ts` are **property tests**. They state rules that must hold for any input and check them on generated inputs: hundreds of random amounts per money rule, and 300 random event streams per engine rule. The streams come from `test/support/streams.ts`, and include back-valued entries, late events, unknown authorizations, over-settlements and double reversals. They use Effect's built-in `Arbitrary` and `it.prop` / `it.effect.prop` from `@effect/vitest`.
   - The rules checked: money is never created or destroyed; at most one net fee per day, charged exactly when the day closed negative; capitalized interest equals the rounded daily accruals; entries never change once written; authorizations follow the approval rule; settlements never exceed their hold; and reversing a posting ends as if it was never booked.
@@ -78,10 +80,12 @@ Compare it with the per-day sections to see what the back-valued events changed.
 | File                             | Role                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `src/money.ts`                   | Integer minor units, parsing, half-up rounding, exact splitting                                |
-| `src/ledger.ts`                  | Append-only entries with booking day and value day; balances are always computed, never stored |
+| `src/ledger.ts`                  | Append-only entries with booking day and value day; per-day running balances derived from them |
 | `src/authorizations.ts`          | Append-only authorization log, holds, the approval rule, settlement checks                     |
 | `src/engine.ts`                  | Event intake, day close (fees, interest, capitalization), restatements                         |
 | `src/events.ts`, `src/stream.ts` | Event types; the accounts, rules and event stream as data                                      |
+| `src/errors.ts`                  | Typed errors for every rejected event                                                          |
+| `src/scale.ts`                   | The run-time benchmark (`pnpm scale`)                                                          |
 | `src/report.ts`, `src/replay.ts` | Printing                                                                                       |
 
 ## Other docs

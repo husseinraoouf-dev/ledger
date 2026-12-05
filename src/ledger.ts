@@ -6,8 +6,10 @@
 //
 // Entries are frozen on append and there is no update or delete. A correction
 // is always a new entry (a reversal, a fee reversal, an interest adjustment).
-// Balances are never stored; they are always summed from the entries, so a
-// late entry automatically restates every balance from its value day onward.
+// Balances are derived, never edited: each account keeps a running closing
+// balance per value day, and every entry adds its amount from its value day
+// onward. So a late entry restates every later day by exactly its own amount,
+// and the totals always equal the sum of the entries (a property test checks it).
 //
 // Because each entry also carries its booking day, any past view can be
 // reproduced: "Day 2's balance as we knew it at the end of Day 4" is just a
@@ -15,10 +17,9 @@
 
 import type { Currency, Minor } from './money.ts';
 
-/** A processing day in the window. Day 1 .. Day 6. */
+/** A processing day in the window, from Day 1 to the configured last day. */
 export type Day = number;
 export const FIRST_DAY: Day = 1;
-export const LAST_DAY: Day = 6;
 
 export type AccountId = string;
 
@@ -57,7 +58,11 @@ export interface BalanceQuery {
   readonly valueDay: Day;
   /** Include only entries booked on or before this day. Default: everything booked so far. */
   readonly asOfDay?: Day;
-  /** Leave out entries matching this predicate (e.g. a day's own fee). */
+  /**
+   * Leave out entries matching this predicate. With `asOfDay` or `exclude` set,
+   * the balance is summed from the entries (for past views, audits and tests);
+   * otherwise it comes from the per-day totals.
+   */
   readonly exclude?: (entry: Entry) => boolean;
 }
 

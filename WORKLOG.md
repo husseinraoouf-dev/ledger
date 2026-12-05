@@ -492,3 +492,17 @@ The fix:
 - The `replay.ts` header now lists everything the replay prints. 102 tests, replay byte-identical.
 
 **09:34 — Criterion 6 test now asserts what it says (review finding).** It used `expect.arrayContaining(['DEBIT','REVERSAL','FEE','FEE','FEE'])`, which ignores how many times each kind appears, so a single fee would have passed. Its comment said fees net to zero, but nothing asserted that. Now it checks that net fees are 0 on Days 2–5, that E7 is still a DEBIT and E9 reverses it, and that there are exactly 3 FEE and 3 FEE_REVERSAL entries.
+
+**09:35 — Docs and code brought back into agreement (review findings).**
+
+- **AMBIGUITIES #4** cited an `exclude: ownFees` filter that no longer exists. It now describes what the code does: `closing(d) − netFees(d)`.
+- **"Balances are never stored / always computed"** (`ledger.ts` header, README layout) stopped being true with the per-day totals. Both now say balances are derived, never edited: running per-day totals from the entries, checked against the entries by a property test.
+- **`LAST_DAY`** was exported and listed in NUMBERS, but nothing used it; the engine uses `config.lastDay`. Removed from both.
+- **`BalanceQuery.exclude`:** the doc comment now says when a balance is summed from entries (past views, audits, tests) and when it comes from the per-day totals.
+- **README:**
+  - says up front what "the spec" and "the acceptance criteria" are, and links REJECTED.md;
+  - setup is now `mise trust && mise install` and `pnpm install --frozen-lockfile`, and notes that pandoc and typst are only needed for `pnpm pdf`;
+  - the layout table gains `errors.ts` and `scale.ts`;
+  - the tests list no longer claims `stream.test.ts` pins every printed number (the new snapshot test does).
+- **REJECTED.md:** criteria are now in order 1–8, with short entries for the accepted 1 and 3.
+- **Small fixes:** NUMBERS links AMBIGUITIES item 40; AMBIGUITIES item 24 no longer reads like a changelog ("Holds now expire").

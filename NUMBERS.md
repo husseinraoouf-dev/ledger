@@ -30,7 +30,7 @@ Amounts are written in currency units (AED 25.00), but the code stores **integer
 - One decimal less (AED 1 place) could not represent 0.19 or 1.03. One more (AED 3 places) would store amounts that can't be paid.
 - `parse` **refuses** an amount with more decimal places than the currency allows ("10.0001" BHD). It does not round it, because an input amount that doesn't fit the currency is bad data, not a rounding question.
 
-### Window: Day 1 to Day 6 → `FIRST_DAY = 1`, `LAST_DAY = 6`, `lastDay: 6`
+### Window: Day 1 to Day 6 → `FIRST_DAY = 1`, `lastDay: 6`
 
 From the rules. Events dated outside the window are rejected (`OutsideWindow`). Capitalization happens at the close of `lastDay`.
 
@@ -86,7 +86,7 @@ Modelled on Oracle FLEXCUBE's "Back Value Days" branch parameter: how many calen
 
 ### Hold expiry: 7 days → `holdExpiryDays: 7` (`src/stream.ts`)
 
-- **Why 7:** it is Mastercard's limit for a final authorization and a common issuer default. Visa uses 5 days for most card-present purchases, 10 for card-absent, and 30 for lodging and rentals, as Mastercard does for pre-authorizations (AMBIGUITIES.md item 40).
+- **Why 7:** it is Mastercard's limit for a final authorization and a common issuer default. Visa uses 5 days for most card-present purchases, 10 for card-absent, and 30 for lodging and rentals, as Mastercard does for pre-authorizations ([AMBIGUITIES.md](AMBIGUITIES.md) item 40).
 - **Why not half (3)?** In this stream it makes no difference, and neither does 2. Auth-A is approved on Day 2 and settled on Day 4, two days later; Auth-B is declined.
 - **Only an expiry under 2 days changes the output.** With 1 day, Auth-A expires at Day 3's close, so Day 3 shows 650.00 available instead of 450.00. Its Day 4 settlement is then a flagged late presentment. The ledger is unchanged, because the settlement still posts 185.00.
 - **That is the real risk of an expiry that is too short:** the customer is shown, and can spend, money already promised to a merchant. Too long has the opposite cost: money held for a transaction that will never come.

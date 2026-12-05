@@ -17,6 +17,10 @@ Each criterion has a test in `test/criteria.test.ts`, named with its verdict. Re
 | 7   | The three BHD instalments are 3.334 each                                                 | **Refused**                            |
 | 8   | If rounded daily accruals don't sum to the capitalized total, the remainder is discarded | **Refused**                            |
 
+### 1. Accepted
+
+Day 2's closing balance, with every entry booked by the end of Day 5 counted and before Day 5's close books any fee, is 250.00 − 620.00 = −370.00. See [AMBIGUITIES.md](AMBIGUITIES.md) item 17 for how "evaluated at end of Day 5 and before any fee" is read.
+
 ### 2. "E7 causes exactly one overdraft fee, on Day 2": refused
 
 E7 (−620.00, value Day 2) makes three days negative, not one:
@@ -31,6 +35,19 @@ E7 (−620.00, value Day 2) makes three days negative, not one:
 The fee rule is per day: any day whose closing balance is negative is charged. Without E7, Days 2, 4 and 5 close at 250.00, 465.00 and 465.00, so all three fees are caused by E7.
 "Exactly one" would only hold if back-dated days were never reassessed. But then the single fee would fall on Day 5, not Day 2 ([AMBIGUITIES.md](AMBIGUITIES.md) items 1 and 3). So the criterion can't be right under either reading.
 Day 3 escapes only because Day 2's fee leaves it at 5.00; a fee above 30.00 would make it four ([NUMBERS.md](NUMBERS.md)).
+
+### 3. Accepted
+
+Auth-A was approved on Day 2 and is still open on Day 4, on the same account, and 185.00 is within its 200.00 hold. The settlement posts and the unused 15.00 is released ([AMBIGUITIES.md](AMBIGUITIES.md) item 21).
+
+### 4. Accepted, with a production caveat
+
+Rejecting Auth-Z's settlement is right for this model: there is no authorization to settle against, and nothing is posted. In a real card programme a settlement can arrive without an authorization (an offline or force-posted transaction), and the issuer may still owe the network. The production behaviour would be to post it to a suspense account and investigate, not to drop it. This model has no suspense account, so it rejects. See [AMBIGUITIES.md](AMBIGUITIES.md) item 23.
+
+### 5. Accepted, but vacuous here
+
+The rule is right, and the tests show it with Auth-A: a 200.00 hold leaves the ledger at 250.00 and cuts available to 50.00.
+But Auth-B is declined (−155.00 − 90.00 = −245.00 < 0), so "if Auth-B is approved" never happens in this stream. The test asserts both the rule and the fact that its premise doesn't occur.
 
 ### 6. "After E9, all balances and fees return to their pre-E7 values": refused
 
@@ -53,15 +70,6 @@ The split has to be exact, so it is 3.334 + 3.333 + 3.333 = 10.000. "Equal" can'
 The rules require the rounded daily accruals to sum exactly to the capitalized total. A remainder can only exist if the capitalized amount was computed some other way, for example by rounding the raw total once (1.018 → 1.02 instead of 1.03), or by never adjusting for back-valued entries (0.84). Either is a bug, and discarding the difference would hide it while under- or overpaying the customer.
 
 Instead the capitalized total is, by construction, the sum of the interest journal, and the adjustments keep every day equal to its rounded accrual on the final balance. Before posting, the code checks that the two agree and **stops with an error** if they don't. Discarding is never an option.
-
-### 4. Accepted, with a production caveat
-
-Rejecting Auth-Z's settlement is right for this model: there is no authorization to settle against, and nothing is posted. In a real card programme a settlement can arrive without an authorization (an offline or force-posted transaction), and the issuer may still owe the network. The production behaviour would be to post it to a suspense account and investigate, not to drop it. This model has no suspense account, so it rejects. See [AMBIGUITIES.md](AMBIGUITIES.md) item 23.
-
-### 5. Accepted, but vacuous here
-
-The rule is right, and the tests show it with Auth-A: a 200.00 hold leaves the ledger at 250.00 and cuts available to 50.00.
-But Auth-B is declined (−155.00 − 90.00 = −245.00 < 0), so "if Auth-B is approved" never happens in this stream. The test asserts both the rule and the fact that its premise doesn't occur.
 
 ---
 

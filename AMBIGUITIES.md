@@ -40,7 +40,7 @@ Terms used throughout:
 
 - The fee is itself an entry with value day ≤ that day, so read literally, "all entries with value_date ≤ that day" includes it.
 - **Chosen: the day's own fee is excluded from its own test.** Otherwise the rule is circular: a day at +10.00 that is charged 25.00 by mistake would close at −15.00 and so "justify" its own fee forever. It could never be refunded. Excluding it makes the test "would this day be negative without its fee?".
-- **Code:** `#assessFees` in `src/engine.ts`, the `exclude: ownFees` filter.
+- **Code:** `#assessFees` in `src/engine.ts` tests each day on its closing balance minus that day's own net fees (`closing(d) − netFees(d)`).
 
 ### 5. Do earlier days' fees count in later days' balances?
 
@@ -177,7 +177,7 @@ This is criterion 4, accepted. In production, a card network can present a settl
 ### 24. A hold that is never settled
 
 The spec notes Auth-B is never settled inside the window. Since it is declined, it places no hold, so the question of holds outstanding at the end of the window doesn't arise.
-Holds now expire: an approved hold that is never settled is released at the close of `decidedDay + 7` (item 40). If Auth-B had been approved on Day 5, it would still be held through Day 6, so criterion 5's "the hold reduces available balance but not ledger" would hold at the end of the window.
+An approved hold that is never settled expires and is released at the close of `decidedDay + 7` (item 40). If Auth-B had been approved on Day 5, it would still be held through Day 6, so criterion 5's "the hold reduces available balance but not ledger" would hold at the end of the window.
 
 ### 25. Settlement value date vs the hold's release
 
