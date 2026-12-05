@@ -33,6 +33,7 @@ import {
   type LedgerError,
   OutsideWindow,
   SettlementBeforeAuthorization,
+  MalformedEvent,
   ReservedEventId,
   WindowClosed,
   EventTooOld,
@@ -290,6 +291,7 @@ const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
   'OutsideWindow',
   'ValueDateInFuture',
   'ReservedEventId',
+  'MalformedEvent',
   // Refused for want of a second approval: the same event, approved, must still go through.
   'BackValueBeyondLimit',
 ]);
@@ -300,6 +302,9 @@ const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
  * of exact integers, so sums of many events stay exact too.
  */
 const MAX_EVENT_MINOR = 10_000_000_000_000;
+
+/** `source` of the entries the engine writes at a day's close; no event may use it as an id. */
+export const DAY_CLOSE = 'day-close';
 
 /** Id prefixes of the entries the engine writes itself; event ids may not use them. */
 const RESERVED_ID_PREFIXES = ['FEE:', 'FEE-REVERSAL:', 'INTEREST:'] as const;
@@ -445,7 +450,9 @@ export class Engine {
    * value day not after the event's own day, and an id outside the namespace
    * the engine uses for its own entries.
    */
-  #malformed(event: Event): OutsideWindow | ValueDateInFuture | ReservedEventId | undefined {
+  #malformed(
+    event: Event,
+  ): OutsideWindow | ValueDateInFuture | ReservedEventId | MalformedEvent | undefined {
     const inWindow = (d: number) =>
       Number.isInteger(d) && d >= FIRST_DAY && d <= this.#config.lastDay;
     if (!inWindow(event.day)) {
@@ -463,8 +470,21 @@ export class Engine {
         bookingDay: event.day,
       });
     }
+    if (event.id.trim() === '') {
+      return new MalformedEvent({ eventId: event.id, reason: 'the event id is empty' });
+    }
+    if (event.id === DAY_CLOSE)
+      return new ReservedEventId({ eventId: event.id, prefix: DAY_CLOSE });
     const prefix = RESERVED_ID_PREFIXES.find((p) => event.id.startsWith(p));
-    return prefix === undefined ? undefined : new ReservedEventId({ eventId: event.id, prefix });
+    if (prefix !== undefined) return new ReservedEventId({ eventId: event.id, prefix });
+    // An approval vouches for a back-valued *entry*; an authorization posts none.
+    if (event._tag === 'Authorization' && event.approval !== undefined) {
+      return new MalformedEvent({
+        eventId: event.id,
+        reason: 'an authorization posts no entry, so an approval means nothing on it',
+      });
+    }
+    return undefined;
   }
 
   #reject(event: Event, error: EngineError, late = false): Effect.Effect<never, EngineError> {
@@ -697,7 +717,9 @@ export class Engine {
         direct === undefined
           ? this.#ledger
               .forAccount(account.id)
-              .filter((e) => e.source === event.target && e.id !== event.target)
+              .filter(
+                (e) => e.source === event.target && e.source !== DAY_CLOSE && e.id !== event.target,
+              )
           : [direct];
       if (targets.length === 0 || targets.some((t) => t.account !== account.id)) {
         return yield* invalid('no such entry or split event on this account');
@@ -873,7 +895,7 @@ export class Engine {
             amount: -fee,
             bookingDay: today,
             valueDay: d,
-            source: 'day-close',
+            source: DAY_CLOSE,
           }),
         );
       } else if (!warranted && netFee !== 0) {
@@ -888,7 +910,7 @@ export class Engine {
             amount: -netFee,
             bookingDay: today,
             valueDay: d,
-            source: 'day-close',
+            source: DAY_CLOSE,
             ...(lastFee === undefined ? {} : { reverses: lastFee.id }),
           }),
         );
@@ -970,7 +992,7 @@ export class Engine {
       amount: total,
       bookingDay: today,
       valueDay: today,
-      source: 'day-close',
+      source: DAY_CLOSE,
     });
   }
 

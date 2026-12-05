@@ -1130,3 +1130,44 @@ describe('Engine: configuration', () => {
     expect(() => new Engine(config)).not.toThrow();
   });
 });
+
+describe('Engine: odd ids and misplaced approvals', () => {
+  it.effect('an empty id, or the day-close source name as an id, is refused', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      expect((yield* Effect.flip(engine.submit(credit('', 1, '1.00'))))._tag).toBe(
+        'MalformedEvent',
+      );
+      expect((yield* Effect.flip(engine.submit(credit('day-close', 1, '1.00'))))._tag).toBe(
+        'ReservedEventId',
+      );
+      expect(engine.ledger.entries).toHaveLength(0);
+    }),
+  );
+
+  it.effect('a reversal naming "day-close" finds nothing, rather than the day\'s fee entries', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(debit('D1', 1, '10.00'));
+      engine.closeDay(); // books a fee with source "day-close"
+      const error = yield* Effect.flip(engine.submit(reverse('R1', 2, 'day-close', 2)));
+      expect(error).toMatchObject({ _tag: 'ReversalTargetInvalid', target: 'day-close' });
+      expect(error).toMatchObject({ reason: 'no such entry or split event on this account' });
+    }),
+  );
+
+  it.effect('an approval on an authorization is refused: it posts no entry to approve', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      const error = yield* Effect.flip(
+        engine.submit({
+          ...authorize('A1', 1, 'Auth-1', '10.00'),
+          approval: { approvedBy: 'ops-checker-7', reason: 'BANK_ERROR' },
+        }),
+      );
+      expect(error._tag).toBe('MalformedEvent');
+      expect(engine.authorizations.get('Auth-1')).toBeUndefined();
+    }),
+  );
+});

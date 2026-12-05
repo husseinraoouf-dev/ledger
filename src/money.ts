@@ -37,6 +37,9 @@ function assertSafeInteger(n: number, what: string): void {
  * Parse a decimal string ("1200.00", "-370", "10.000") into minor units.
  * More decimal places than the currency allows is refused, not rounded:
  * an input amount that can't be represented exactly is a data error.
+ * Signs are allowed here, because this is a general money parser. Whether a
+ * sign is acceptable is a policy of the caller: event amounts must be
+ * unsigned and positive (`eventAmount` in engine.ts).
  */
 export function parse(text: string, currency: Currency): Result.Result<Minor, InvalidAmount> {
   const fail = (reason: string) => Result.fail(new InvalidAmount({ text, currency, reason }));

@@ -74,6 +74,8 @@ function describeError(error: EngineError): string {
       return `${error.eventId} is value-dated Day ${error.valueDay}, after its booking day ${error.bookingDay}`;
     case 'WindowClosed':
       return `${error.eventId} arrived after the last day closed; nothing posted`;
+    case 'MalformedEvent':
+      return `${error.eventId === '' ? '(no id)' : error.eventId} is malformed: ${error.reason}; nothing posted`;
     case 'ReservedEventId':
       return `${error.eventId} uses the id prefix "${error.prefix}", reserved for entries the engine writes; nothing posted`;
     case 'OutsideWindow':

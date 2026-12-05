@@ -654,3 +654,11 @@ A bad config is a programming error, so it throws instead of becoming a typed bu
 The report's fallbacks are gone. My first splice left a fragment of the old interface behind; the type check caught it. 116 tests, replay byte-identical.
 
 **10:24 — The engine's ledger and authorization book are read-only from outside (review finding).** Both were public mutable objects, so a caller could `engine.ledger.append(...)` or record a decision behind the engine's back, skipping every check. They are now private. The `ledger` and `authorizations` getters return read-only views (`LedgerView`, `AuthorizationView`: the query methods only), enforced by the type checker. No test needed to write through them. 116 tests.
+
+**10:25 — Last review nits.**
+
+- **`'day-close'`**, the `source` of entries the engine writes at close, was also a valid event id. A reversal targeting it fell into the split-event path and failed with a misleading "FEE entries are not reversible". It is now a named constant (`DAY_CLOSE`) and reserved as an id, and the split-event lookup never matches day-close entries. A reversal naming it now gets "no such entry".
+- **An empty id** and **an approval on an authorization** are refused with a new `MalformedEvent`. An authorization posts no entry, so an approval on it means nothing.
+- **Sign policy in one place:** `parse` stays a general signed money parser, and its doc now says that event amounts' unsigned rule lives in the engine's `eventAmount`.
+- **Criterion 8's test was true by construction:** it compared the credit with the journal the engine sums. It now recomputes each day's rounded interest on the final balances itself, and compares the credit with that.
+- Three new tests. 119 tests, replay byte-identical.

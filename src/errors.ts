@@ -120,6 +120,12 @@ export class WindowClosed extends Data.TaggedError('WindowClosed')<{
   readonly eventId: string;
 }> {}
 
+/** An event that is structurally unusable for a reason no more specific error covers. */
+export class MalformedEvent extends Data.TaggedError('MalformedEvent')<{
+  readonly eventId: string;
+  readonly reason: string;
+}> {}
+
 /** An event id in the namespace the engine uses for its own entries (fees, interest). */
 export class ReservedEventId extends Data.TaggedError('ReservedEventId')<{
   readonly eventId: string;
@@ -155,4 +161,5 @@ export type LedgerError =
   | OutsideWindow
   | WindowClosed
   | ReservedEventId
+  | MalformedEvent
   | OverdraftFeeNotConfigured;

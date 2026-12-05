@@ -5,6 +5,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { Engine } from '../src/engine.ts';
+import { divRoundHalfUp } from '../src/money.ts';
 import { config, events } from '../src/stream.ts';
 
 const ACC = 'ACC-001';
@@ -127,12 +128,19 @@ describe('Acceptance criteria', () => {
         ['ACC-001', 103],
         ['ACC-002', 8],
       ] as const) {
-        const journal = engine.interest
-          .filter((r) => r.account === account)
-          .reduce((sum, r) => sum + r.amount, 0);
+        // Recompute independently of the engine's journal: each day's rounded
+        // interest on the final balance (the credit itself left out of Day 6).
+        let accruals = 0;
+        for (let d = 1; d <= 6; d++) {
+          const closing = engine.ledger.balance(account, {
+            valueDay: d,
+            exclude: (e) => e.kind === 'INTEREST',
+          });
+          if (closing > 0) accruals += divRoundHalfUp(closing * 4, 10_000);
+        }
         const credited = engine.ledger.find(`INTEREST:${account}:day-6`)?.amount;
-        expect(journal).toBe(expected);
-        expect(credited).toBe(journal);
+        expect(accruals).toBe(expected);
+        expect(credited).toBe(accruals); // nothing left over to discard
       }
     }),
   );
