@@ -81,8 +81,8 @@ Each cut kept the core small enough to reason about exactly:
 | FX fees, overdraft limits, business calendar, day-count conventions   | Fee gaps for BHD accounts, extra declines, wrong interest across month ends |
 | First-order "would have flipped" check                                | Knock-on effects of a late entry can hide or create a flip                  |
 
-Kept different from real cores **on purpose, because the spec's rules require it**:
+Kept different from real cores **on purpose**:
 
-- Past days' fees are charged and refunded automatically as balances are restated (real cores correct through operations).
-- Events are applied in the order given (a nightly batch posts credits first).
-- No VAT is added to the fee.
+- Past days' fees are charged automatically when a back-valued entry makes a day negative, because the spec's fee rule is about each day's closing balance. Refunding them when the day is restated back is my choice, not the rules' (a reversal shouldn't leave the customer paying for the bank's correction). Real cores do both through operations.
+- Events are applied in the order the spec gives (a nightly batch posts credits first).
+- No VAT is added to the fee, which the spec fixes at 25.00.

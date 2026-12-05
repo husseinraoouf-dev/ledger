@@ -59,6 +59,7 @@ Nothing in the stream lands exactly on 0.00, so each boundary has its own test: 
 - **Why half-up and not half-even (banker's rounding)?** The rules don't name a mode. Half-up is the common convention for customer-facing amounts and is what a customer checking by hand would expect. Half-even removes a small upward bias over millions of roundings, which matters for a bank's books at scale, not for one account over six days.
 - **Does the choice change anything here?** No. A tie needs a fractional part of exactly .5 fil. The raw daily accruals in this stream are 10, 10, 26, 18.6, 18.6, 18.6 and 0.2 fils for AED, and 4 for BHD, so none is a tie. Both modes give identical numbers. This is stated so nobody has to take it on trust: the test for `divRoundHalfUp` includes explicit tie cases.
 - **Only interest is ever rounded.** Every other amount comes in at currency precision, and the instalment split is exact (below).
+- **Interest uses `mulDivRoundHalfUp(balance, 4, 10000)`,** the same rounding computed in BigInt, so `balance × 4` can't overflow however large the balance.
 
 ### Instalment split: leftover units go to the first part(s)
 
@@ -91,11 +92,18 @@ Modelled on Oracle FLEXCUBE's "Back Value Days" branch parameter: how many calen
 - **Only an expiry under 2 days changes the output.** With 1 day, Auth-A expires at Day 3's close, so Day 3 shows 650.00 available instead of 450.00. Its Day 4 settlement is then a flagged late presentment. The ledger is unchanged, because the settlement still posts 185.00.
 - **That is the real risk of an expiry that is too short:** the customer is shown, and can spend, money already promised to a merchant. Too long has the opposite cost: money held for a transaction that will never come.
 
+### Largest single event amount: 10^13 minor units → `MAX_EVENT_MINOR` (`src/engine.ts`)
+
+AED 100 billion or BHD 10 billion in one event; anything larger is refused with `InvalidAmount`.
+
+- **Why this value:** far above any real card payment or transfer, and far below the 2^53 limit of exact integers in a JavaScript number. So even the sum of hundreds of maximum-size events stays exact.
+- **Why not half?** Half (AED 50 billion) works just as well. The value only has to sit between "larger than anything real" and "small enough that sums stay exact", and that range is wide. Without any ceiling, a single AED 30 trillion credit was accepted and then crashed the close (WORKLOG, 2026-12-05).
+
 ### Idempotency retention: 7 days → `idempotencyRetentionDays: 7` (`src/stream.ts`)
 
 How long event ids are remembered to recognise resends. Events dated before `today − 7` (the idempotency cut) are refused as too old (`EventTooOld`). That is what would let a database archive ids before the cut without a late resend ever being processed twice.
 
-- **Why 7:** long enough to cover any realistic redelivery delay (a network retry, a resent file). It is the same order as the hold expiry, so a late presentment of a still-valid authorization is never refused as too old.
+- **Why 7:** long enough to cover any realistic redelivery delay (a network retry, a resent file). The cut tests the event's own date, not its authorization's age, so a settlement dated recently is accepted however old its authorization is: a late presentment is never refused as too old.
 - **Why not half (3)?** No difference in this stream, and none at 1 either. The latest event in the stream is E10, listed for Day 5 and processed on Day 6: one day late.
 - **Only 0 changes the output:** E10 would be refused as too old, and ACC-002 would end at 0.000 instead of 10.008.
 - **The trade-off:** too short refuses genuine late messages; too long keeps more ids in the hot set that every incoming event has to check.

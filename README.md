@@ -3,7 +3,7 @@
 An in-memory account ledger core. It covers value-dated entries, authorization holds, overdraft fees and daily interest with capitalization.
 There is no web layer, persistence, UI or database. The ledger is exercised by replaying a fixed six-day event stream (Day 1 to Day 6) and by a test suite.
 
-"The spec" in these docs is the source document: it gives the accounts, the rules (overdraft fee, daily interest, currency precision, the approval rule), the event stream E1–E10 (in `src/stream.ts`), and eight acceptance criteria. Some criteria are wrong on purpose; [REJECTED.md](REJECTED.md) lists all eight with a verdict for each.
+"The spec" in these docs is the source document: it gives the accounts, the rules (overdraft fee, daily interest, currency precision, the approval rule), the event stream E1–E10 (in `src/stream.ts`), and eight acceptance criteria. Not every criterion holds up; [REJECTED.md](REJECTED.md) gives a verdict and the reasoning for each of the eight.
 
 ## Run it
 

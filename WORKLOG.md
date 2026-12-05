@@ -1,6 +1,6 @@
 # WORKLOG
 
-Times are local (UTC+01:00). Each entry is committed together with the work it describes, and its time is that commit's time (see the correction at 16:40 on 2026-12-04). How the work was paced, and why some commits are seconds apart, is explained in the note dated 2026-12-05 at the end.
+Times are local (UTC+01:00). Each entry is committed together with the work it describes, and its time is that commit's time (see the correction at 16:40 on 2026-12-04). How the work was paced, and why some commits are seconds apart, is explained in the 09:36 entry on 2026-12-05.
 
 ## 2026-12-03
 
@@ -448,7 +448,7 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
 
 **09:09 — ARCHITECTURE.md and the PDF build.**
 
-- **Toolchain:** pandoc 3.14 and typst 0.15.1 pinned in `mise.toml`; typst is the PDF engine, so no LaTeX install. `pnpm pdf` builds `dist/ARCHITECTURE.pdf` from `pdf.yaml` (A4, 10 pt). `dist/` is git-ignored: the PDF is uploaded separately.
+- **Toolchain:** pandoc 3.14 and typst 0.15.1 pinned in `mise.toml`; typst is the PDF engine, so no LaTeX install. `pnpm pdf` builds `dist/ARCHITECTURE.pdf` from `pdf.yaml` (A4, 10 pt). `dist/` is git-ignored: the PDF is a build output, not kept in the repo.
 - **The document** (about 1,800 words), four sections:
   1. **Append-only at 100×:** measured before/after (220.7 s → 0.7 s at 30 days; more than 53 min → 1.5 s at 100×). What a new operation still reads, the one-cut-day / period-partition change, and what breaks next.
   2. **Value dating in a UAE bank:** the CBUAE consumer-protection rules, VAT on fees, books and returns, fraud and AML, decisions made on a wrong balance. The built control (back-value limit with maker-checker, plus the exception report), including the Auth-A credit-exposure finding.
@@ -509,7 +509,7 @@ The fix:
 
 **09:36 — How this log was kept, and three corrections (review findings).** A reviewer reading the history flagged things a reader would ask about:
 
-- **Why some commits are seconds apart.** The engine code was written in larger chunks and then committed in stages right after. So the seven engine commits (10:27–10:32 on 2026-12-04) are 30–60 seconds apart, and each stage's WORKLOG entry was written as it was committed. The same is true of other bursts, for example the four docs between 14:46 and 14:50: each was drafted with AI assistance (the spec allows it) and committed when it was finished.
+- **Why some commits are seconds apart.** The engine code was written in larger chunks and then committed in stages right after. So the seven engine commits (10:27–10:32 on 2026-12-04) are 30–60 seconds apart, and each stage's WORKLOG entry was written as it was committed. The same is true of other bursts, for example the four docs between 14:46 and 14:50: each was drafted with AI assistance and committed when it was finished.
 - **No commits between 10:35 and 14:45 on 2026-12-04,** so no entries either.
 - **The restart on 2026-12-04** dropped the first attempt's two commits. It is recorded above (09:24) and in REJECTED.md.
 - **Header:** it used to say entries were never reconstructed afterwards. After the timestamp correction that read as a contradiction, so it now states what holds: every entry is committed with its work, at that commit's time.
@@ -619,3 +619,10 @@ These three lines are the only change in the replay. Snapshot updated; README's 
   - the 30-trillion credit is refused;
   - ten credits at the ceiling (balance × 4 past 2^53) close and capitalize exactly.
   - 115 tests, replay byte-identical.
+
+**10:19 — Doc fixes from the third review round.**
+
+- **ARCHITECTURE §4 contradicted REJECTED and AMBIGUITIES.** It listed "past days' fees are charged _and refunded_ automatically" under "because the spec's rules require it". Only the charging follows from the rules (the fee is about each day's closing balance). The refund is my choice, as AMBIGUITIES #6 says. Reworded; PDF rebuilt, still 3 pages.
+- **NUMBERS:** the hold/retention reasoning was muddled. The cut tests the event's own date, not its authorization's age, so a late presentment is never refused as too old. NUMBERS also gains the new event-amount ceiling (10^13 minor units, and why not half) and notes that interest uses the BigInt `mulDivRoundHalfUp`.
+- **AMBIGUITIES #41** said a resent rejection never logs a second error. That holds only for rejections that spend the id; the exceptions are now listed.
+- **Wording:** three phrases read oddly out of context ("wrong on purpose" in the README, "uploaded separately" and "(the spec allows it)" in two earlier WORKLOG entries); reworded in place. The WORKLOG header now points to the 09:36 entry for the pacing note, instead of "the end".
