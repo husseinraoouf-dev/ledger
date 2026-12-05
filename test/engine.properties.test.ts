@@ -155,9 +155,7 @@ describe('Engine: properties over random streams', () => {
             open.set(auth.account, (open.get(auth.account) ?? 0) + auth.held);
           if (auth.status === 'SETTLED') {
             expect(auth.settledAmount).toBeLessThanOrEqual(auth.held);
-            expect(auth.released).toBe(
-              auth.latePresentment === true ? 0 : auth.held - (auth.settledAmount ?? 0),
-            );
+            expect(auth.released).toBe(auth.latePresentment ? 0 : auth.held - auth.settledAmount);
           }
         }
         for (const account of ACCOUNTS) {

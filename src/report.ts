@@ -94,11 +94,11 @@ function describeAuthorization(auth: Authorization, currency: Currency): string 
   if (auth.status === 'EXPIRED') {
     return `  ${auth.authId}  EXPIRED on Day ${auth.expiredDay}: approved on Day ${auth.decidedDay}, never settled; hold ${held} released`;
   }
-  if (auth.status === 'SETTLED' && auth.latePresentment === true) {
-    return `  ${auth.authId}  SETTLED on Day ${auth.settledDay} after its hold expired on Day ${auth.expiredDay}: ${format(auth.settledAmount ?? 0, currency)} posted (LATE PRESENTMENT, flagged)`;
+  if (auth.status === 'SETTLED' && auth.latePresentment) {
+    return `  ${auth.authId}  SETTLED on Day ${auth.settledDay} after its hold expired on Day ${auth.expiredDay ?? '?'}: ${format(auth.settledAmount, currency)} posted (LATE PRESENTMENT, flagged)`;
   }
   if (auth.status === 'SETTLED') {
-    return `  ${auth.authId}  SETTLED on Day ${auth.settledDay}: held ${held}, settled ${format(auth.settledAmount ?? 0, currency)}, released ${format(auth.released ?? 0, currency)}`;
+    return `  ${auth.authId}  SETTLED on Day ${auth.settledDay}: held ${held}, settled ${format(auth.settledAmount, currency)}, released ${format(auth.released, currency)}`;
   }
   return `  ${auth.authId}  APPROVED on Day ${auth.decidedDay}: hold ${held} active, available after hold ${format(auth.availableAfter, currency)}`;
 }

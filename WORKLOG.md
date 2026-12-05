@@ -644,3 +644,11 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - negative or fractional day settings.
 
 A bad config is a programming error, so it throws instead of becoming a typed business error. One test with ten bad configs. 116 tests.
+
+**10:23 — `Authorization` is a union on its status (review finding).** It was one flat interface with every state's fields optional, so the report needed `settledAmount ?? 0` and `released ?? 0` and could have printed "Day undefined" for an expiry. Now:
+
+- a SETTLED authorization always has its settled amount, day, release and `latePresentment` flag (a boolean, no longer an optional `true`);
+- an EXPIRED one always has its expiry day;
+- APPROVED and DECLINED carry only the shared fields, rebuilt explicitly with `baseOf`.
+
+The report's fallbacks are gone. My first splice left a fragment of the old interface behind; the type check caught it. 116 tests, replay byte-identical.

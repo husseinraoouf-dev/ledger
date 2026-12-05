@@ -785,7 +785,7 @@ describe('Engine: hold expiry', () => {
         status: 'SETTLED',
         released: 5_000,
       });
-      expect(engine.authorizations.get('Auth-1')?.latePresentment).toBeUndefined();
+      expect(engine.authorizations.get('Auth-1')).toMatchObject({ latePresentment: false });
     }),
   );
 

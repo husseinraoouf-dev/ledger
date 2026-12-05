@@ -54,23 +54,44 @@ export type AuthRecord =
       readonly day: Day;
     };
 
-/** Derived view of one authorization. */
-export interface Authorization {
+/** What every authorization has, whatever its state. */
+interface AuthorizationBase {
   readonly authId: string;
   readonly account: AccountId;
   readonly held: Minor;
-  readonly status: AuthStatus;
   readonly decidedDay: Day;
   readonly availableAfter: Minor;
   /** Ledger length when decided: entries with seq >= this were not known to the decision. */
   readonly decidedAtSeq: number;
-  readonly settledAmount?: Minor;
-  readonly settledDay?: Day;
-  readonly released?: Minor;
-  /** Day the hold expired and was released, if it did. */
-  readonly expiredDay?: Day;
-  /** Settled after its hold had expired: posted anyway, and flagged. */
-  readonly latePresentment?: boolean;
+}
+
+/**
+ * Derived view of one authorization: a union on `status`, so each state
+ * carries exactly the fields that exist in it (a SETTLED one always has its
+ * settled amount; an EXPIRED one always has its expiry day).
+ */
+export type Authorization = AuthorizationBase &
+  (
+    | { readonly status: 'APPROVED' }
+    | { readonly status: 'DECLINED' }
+    | { readonly status: 'EXPIRED'; readonly expiredDay: Day }
+    | {
+        readonly status: 'SETTLED';
+        readonly settledAmount: Minor;
+        readonly settledDay: Day;
+        /** Part of the hold given back to available by the settlement (0 if it had expired). */
+        readonly released: Minor;
+        /** Settled after its hold had expired: posted anyway, and flagged. */
+        readonly latePresentment: boolean;
+        /** Set on a late presentment: the day the hold expired. */
+        readonly expiredDay?: Day;
+      }
+  );
+
+/** The fields every state shares, without the state-specific ones. */
+function baseOf(auth: Authorization): AuthorizationBase {
+  const { authId, account, held, decidedDay, availableAfter, decidedAtSeq } = auth;
+  return { authId, account, held, decidedDay, availableAfter, decidedAtSeq };
 }
 
 /**
@@ -133,18 +154,19 @@ export class AuthorizationBook {
       else ids.push(r.authId);
     } else if (r.type === 'EXPIRED') {
       if (before === undefined) throw new Error(`expiry record for unknown ${r.authId}`);
-      auth = { ...before, status: 'EXPIRED', expiredDay: r.day };
+      auth = { ...baseOf(before), status: 'EXPIRED', expiredDay: r.day };
       this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
     } else {
       if (before === undefined) throw new Error(`settlement record for unknown ${r.authId}`);
       const late = before.status === 'EXPIRED';
       auth = {
-        ...before,
+        ...baseOf(before),
         status: 'SETTLED',
         settledAmount: r.amount,
         settledDay: r.day,
         released: r.released,
-        ...(late ? { latePresentment: true } : {}),
+        latePresentment: late,
+        ...(late ? { expiredDay: before.expiredDay } : {}),
       };
       // An expired hold was already released; only a live one comes off now.
       if (!late) this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
