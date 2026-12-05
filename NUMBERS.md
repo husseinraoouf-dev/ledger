@@ -84,6 +84,13 @@ Modelled on Oracle FLEXCUBE's "Back Value Days" branch parameter: how many calen
 - **'override', not 'error':** the stream's events carry no approvals. 'error' would reject E7, E9 and E10, which changes every number the spec asks about. So the replay posts them and flags each one (`beyond limit: OVERRIDE, NO SECOND APPROVAL`) on its day's control report. Unit tests cover 'error' and 'ignore'.
 - **The value date is never moved.** An earlier version moved entries dated past a "horizon" to the first open day. It was dropped because no core system I found does that; see [REJECTED.md](REJECTED.md).
 
+### Hold expiry: 7 days → `holdExpiryDays: 7` (`src/stream.ts`)
+
+- **Why 7:** it is Mastercard's limit for a final authorization and a common issuer default. Visa uses 5 days for most card-present purchases, 10 for card-absent, and 30 for lodging and rentals, as Mastercard does for pre-authorizations (AMBIGUITIES.md item 40).
+- **Why not half (3)?** In this stream it makes no difference, and neither does 2. Auth-A is approved on Day 2 and settled on Day 4, two days later; Auth-B is declined.
+- **Only an expiry under 2 days changes the output.** With 1 day, Auth-A expires at Day 3's close, so Day 3 shows 650.00 available instead of 450.00. Its Day 4 settlement is then a flagged late presentment. The ledger is unchanged, because the settlement still posts 185.00.
+- **That is the real risk of an expiry that is too short:** the customer is shown, and can spend, money already promised to a merchant. Too long has the opposite cost: money held for a transaction that will never come.
+
 ### No opening-balance entries
 
 Both accounts open at 0.00 / 0.000, so there is nothing to post. A non-zero opening balance would be an ordinary CREDIT or DEBIT value-dated Day 1.

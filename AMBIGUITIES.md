@@ -177,7 +177,7 @@ This is criterion 4, accepted. In production, a card network can present a settl
 ### 24. A hold that is never settled
 
 The spec notes Auth-B is never settled inside the window. Since it is declined, it places no hold, so the question of holds outstanding at the end of the window doesn't arise.
-The model has no hold expiry. An approved, never-settled hold would remain active past Day 6, which a production system would release after a scheme-defined period (typically days to weeks).
+Holds now expire: an approved hold that is never settled is released at the close of `decidedDay + 7` (item 40). If Auth-B had been approved on Day 5, it would still be held through Day 6, so criterion 5's "the hold reduces available balance but not ledger" would hold at the end of the window.
 
 ### 25. Settlement value date vs the hold's release
 
@@ -301,3 +301,14 @@ For each back-valued entry, the control report lists authorizations that were de
 - **First order only:** the check adds the entry's own amount to the available balance recorded at decision time. It ignores the fees the entry causes and other entries that arrived since. A full replay of the alternative history would catch more, at the cost of re-running the past for every back-valued entry. For an operations queue, first order is enough to find the cases worth a look.
 - **"Before it was known"** is tracked by ledger position, not just by day. Auth-B on Day 5 was decided _after_ E7 (booked earlier that day), so E7 doesn't list it. E9 on Day 6 does.
 - **In this stream:** E7 flips Auth-A (approved on Day 2 with 50.00 left; 50.00 − 620.00 = −570.00), and E9 flips Auth-B (declined on Day 5; −245.00 + 620.00 = 375.00). Auth-A was already settled, so for E7 the flag means the bank approved a payment the customer could not afford: credit exposure, not a customer complaint.
+
+### 40. When a hold expires, and what a settlement after that means
+
+The spec's rules don't mention expiry. Card networks do: an issuer may keep an unsettled hold only for a limited time. About 7 days for a Mastercard final authorization and 30 for a pre-authorization; 5 days for most Visa card-present purchases, 10 for card-absent, and 30 for lodging and rentals ([PayKings](https://paykings.com/blog/card-authorization-hold-time-limits/), [Payments & Risk](https://paymentsandrisk.com/docs/payments/reference/auth-windows/)).
+
+- **Chosen: one setting, `holdExpiryDays` (7 for the spec's stream).** The hold is released at the close of `decidedDay + 7`, with status EXPIRED. A bank would vary this by network, merchant type and authorization type; one number is enough to model the behaviour. See NUMBERS.md for why 7 and what shorter values would do.
+- **A settlement that arrives after expiry (a late presentment):**
+  - **Reading A, reject it** as if the authorization were gone. But the merchant presented a transaction the bank approved, and the issuer generally still owes the network.
+  - **Reading B, post it and flag it.** The money moves as presented. There is no hold left to release, and the authorization is marked SETTLED with `latePresentment` for operations to review. The issuer may have lost some dispute rights, but that is a separate process.
+  - **Chosen: B.** A late presentment larger than the original hold is still refused, as for any settlement (item 22).
+- **In this stream** nothing expires: Auth-A is settled two days after approval, and Auth-B is declined.

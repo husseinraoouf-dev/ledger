@@ -409,3 +409,9 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
   - one property on random streams with expiry 0–4: no hold outlives its expiry, and active holds always equal the open authorizations.
   - Mutation check (expiry switched off): 3 tests fail, including the property.
   - Deep run: 5,000 streams per property, all pass. 89 tests.
+
+**08:34 — Docs for hold expiry.**
+
+- **NUMBERS:** why 7 days, with the network sources; why half changes nothing here; what under 2 days would do, and the risk in each direction.
+- **AMBIGUITIES:** item 24 updated (the model now expires holds). New item 40: when a hold expires, and reject vs post-and-flag for a late presentment.
+- **README:** the Authorizations row lists EXPIRED and late presentments.
