@@ -61,6 +61,15 @@ interface AuthorizationBase {
   readonly availableAfter: Minor;
 }
 
+/** What a settlement adds to an authorization. */
+interface Settled {
+  readonly status: 'SETTLED';
+  readonly settledAmount: Minor;
+  readonly settledDay: Day;
+  /** Part of the hold given back to available by the settlement (0 if it had expired). */
+  readonly released: Minor;
+}
+
 /**
  * Derived view of one authorization: a union on `status`, so each state
  * carries exactly the fields that exist in it (a SETTLED one always has its
@@ -71,17 +80,9 @@ export type Authorization = AuthorizationBase &
     | { readonly status: 'APPROVED' }
     | { readonly status: 'DECLINED' }
     | { readonly status: 'EXPIRED'; readonly expiredDay: Day }
-    | {
-        readonly status: 'SETTLED';
-        readonly settledAmount: Minor;
-        readonly settledDay: Day;
-        /** Part of the hold given back to available by the settlement (0 if it had expired). */
-        readonly released: Minor;
-        /** Settled after its hold had expired: posted anyway, and flagged. */
-        readonly latePresentment: boolean;
-        /** Set on a late presentment: the day the hold expired. */
-        readonly expiredDay?: Day;
-      }
+    | (Settled & { readonly latePresentment: false })
+    /** Settled after its hold had expired: posted anyway, and flagged. */
+    | (Settled & { readonly latePresentment: true; readonly expiredDay: Day })
   );
 
 /** The fields every state shares, without the state-specific ones. */
@@ -154,15 +155,17 @@ export class AuthorizationBook {
     } else {
       if (before === undefined) throw new Error(`settlement record for unknown ${r.authId}`);
       const late = before.status === 'EXPIRED';
-      auth = {
+      const settled = {
         ...baseOf(before),
         status: 'SETTLED',
         settledAmount: r.amount,
         settledDay: r.day,
         released: r.released,
-        latePresentment: late,
-        ...(late ? { expiredDay: before.expiredDay } : {}),
-      };
+      } as const;
+      auth =
+        before.status === 'EXPIRED'
+          ? { ...settled, latePresentment: true, expiredDay: before.expiredDay }
+          : { ...settled, latePresentment: false };
       // An expired hold was already released; only a live one comes off now.
       if (!late) this.#holds.set(before.account, this.activeHolds(before.account) - before.held);
     }

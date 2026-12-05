@@ -9,7 +9,11 @@ import { divRoundHalfUp } from '../src/money.ts';
 import { config, events } from '../src/stream.ts';
 
 const ACC = 'ACC-001';
-const byId = (id: string) => events.find((e) => e.id === id)!;
+const byId = (id: string) => {
+  const event = events.find((e) => e.id === id);
+  if (event === undefined) throw new Error(`no event ${id} in the stream`);
+  return event;
+};
 
 /** Submit stream events by id, in the order given. Rejections stay recorded on the day. */
 const feed = (engine: Engine, ids: ReadonlyArray<string>) =>

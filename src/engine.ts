@@ -209,7 +209,12 @@ function canonical(value: unknown): string {
  * entries, which the engine writes itself (refunds, reversals, adjustments).
  */
 function eventAmount(text: string, currency: Currency): Effect.Effect<Minor, InvalidAmount> {
-  if (/^\s*[-+]/.test(text)) {
+  if (text !== text.trim()) {
+    return Effect.fail(
+      new InvalidAmount({ text, currency, reason: 'surrounding spaces are not part of an amount' }),
+    );
+  }
+  if (/^[-+]/.test(text)) {
     return Effect.fail(
       new InvalidAmount({
         text,
@@ -343,21 +348,14 @@ interface Processed {
   readonly error?: EngineError;
   /** Processing day it was first handled on. */
   readonly day: Day;
+  /** Whether it arrived late the first time; a resend reports the same. */
+  readonly late: boolean;
 }
 
 export class Engine {
   readonly #ledger = new Ledger();
   readonly #authorizations = new AuthorizationBook();
 
-  /** The ledger, read-only: only the engine appends. */
-  get ledger(): LedgerView {
-    return this.#ledger;
-  }
-
-  /** The authorization book, read-only: only the engine records decisions. */
-  get authorizations(): AuthorizationView {
-    return this.#authorizations;
-  }
   readonly #interest: InterestRecord[] = [];
   /** Interest recorded per account and value day: the journal, summed as it is written. */
   readonly #interestByDay = new Map<AccountId, Map<Day, Minor>>();
@@ -384,6 +382,16 @@ export class Engine {
   readonly #processed = new Map<string, Processed>();
   /** Approved holds by the day they expire, so a close finds them without a scan. */
   readonly #expiringOn = new Map<Day, string[]>();
+
+  /** The ledger, read-only: only the engine appends. */
+  get ledger(): LedgerView {
+    return this.#ledger;
+  }
+
+  /** The authorization book, read-only: only the engine records decisions. */
+  get authorizations(): AuthorizationView {
+    return this.#authorizations;
+  }
 
   constructor(config: EngineConfig) {
     validateConfig(config);
@@ -501,6 +509,12 @@ export class Engine {
     if (event.id.trim() === '') {
       return new MalformedEvent({ eventId: event.id, reason: 'the event id is empty' });
     }
+    if (event.id !== event.id.trim()) {
+      return new MalformedEvent({
+        eventId: event.id,
+        reason: 'the event id has surrounding spaces',
+      });
+    }
     if (event.id === DAY_CLOSE)
       return new ReservedEventId({ eventId: event.id, prefix: DAY_CLOSE });
     const prefix = RESERVED_ID_PREFIXES.find((p) => event.id.startsWith(p));
@@ -551,6 +565,7 @@ export class Engine {
       status: outcome.status,
       ...(outcome.error === undefined ? {} : { error: outcome.error }),
       day: this.#day,
+      late: outcome.late,
     });
   }
 
@@ -561,11 +576,11 @@ export class Engine {
         new DuplicateEventId({ eventId: event.id, firstDay: seen.day, clashesWith: 'event' }),
       );
     }
-    const { status, error } = seen;
+    const { status, error, late } = seen;
     const outcome: EventOutcome = {
       event,
       status,
-      late: false,
+      late,
       entries: [],
       duplicateOf: seen.day,
       ...(error === undefined ? {} : { error }),
@@ -765,9 +780,7 @@ export class Engine {
         direct === undefined
           ? this.#ledger
               .forAccount(account.id)
-              .filter(
-                (e) => e.source === event.target && e.source !== DAY_CLOSE && e.id !== event.target,
-              )
+              .filter((e) => e.source === event.target && e.source !== DAY_CLOSE)
           : [direct];
       if (targets.length === 0 || targets.some((t) => t.account !== account.id)) {
         return yield* invalid('no such entry or split event on this account');

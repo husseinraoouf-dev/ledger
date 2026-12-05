@@ -1248,3 +1248,28 @@ describe('Engine: resends, instalment limits and a frozen config', () => {
     expect(Object.isFrozen(engine.config)).toBe(true);
   });
 });
+
+describe('Engine: whitespace and resent late events', () => {
+  it.effect('ids and amounts with surrounding spaces are refused', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      expect((yield* Effect.flip(engine.submit(credit(' E1', 1, '1.00'))))._tag).toBe(
+        'MalformedEvent',
+      );
+      expect((yield* Effect.flip(engine.submit(credit('E1', 1, ' 1.00 '))))._tag).toBe(
+        'InvalidAmount',
+      );
+      expect(engine.ledger.entries).toHaveLength(0);
+    }),
+  );
+
+  it.effect('a resend of a late event is reported late too', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 3, '1.00'));
+      const first = yield* engine.submit(credit('L1', 2, '1.00')); // Day 2 event on Day 3
+      const again = yield* engine.submit(credit('L1', 2, '1.00'));
+      expect([first.late, again.late, again.duplicateOf]).toEqual([true, true, 3]);
+    }),
+  );
+});

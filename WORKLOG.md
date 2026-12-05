@@ -677,3 +677,13 @@ The report's fallbacks are gone. My first splice left a fragment of the old inte
 - **Instalments:** there was no upper limit; one credit with 200,000 instalments wrote 200,000 entries. More than 12 (`MAX_INSTALMENTS`, a year of monthly parts) is now refused with `InvalidAmount`.
 - **Config:** the engine kept the caller's config object, so pushing an account onto it later made that account appear in day reports while its events were refused. The engine now keeps a frozen copy.
 - Three tests. 124 tests, replay byte-identical.
+
+**10:40 — Remaining nits from the fourth review round.**
+
+- **Dead condition removed:** `e.id !== event.target` in the split-reversal lookup could never be false; that branch only runs when no entry has that id.
+- **Resends keep the `late` flag:** a resend reported `late: false` even when the original was late. The flag is now remembered with the outcome.
+- **Surrounding spaces refused:** in ids (`MalformedEvent`) and in amounts (`InvalidAmount`). Before, `" 1.00 "` was accepted and printed with its spaces.
+- **Late presentment typed:** a SETTLED authorization is now one of two variants. A late presentment always has its `expiredDay`, so the report's `?? '?'` fallback is gone.
+- **Tests:** the property tests read the fee and rate from the config instead of hard-coding 2500 and 4/10000; the criteria test's non-null assertion became a clear error.
+- **`Engine`:** the public getters now come after all the private fields.
+- Two tests. 126 tests, replay byte-identical.

@@ -9,7 +9,8 @@ import { divRoundHalfUp, parse } from '../src/money.ts';
 import { config as replayConfig } from '../src/stream.ts';
 import { ACC, config, steps, toEvents } from './support/streams.ts';
 
-const FEE = 2_500;
+const FEE = config.overdraftFee.AED ?? 0;
+const RATE = config.dailyInterest;
 const ACCOUNTS = ['ACC-001', 'ACC-002'] as const;
 const days = [1, 2, 3, 4, 5, 6] as const;
 /** Excludes nothing, but forces `balance` to sum the entries instead of using checkpoints. */
@@ -58,7 +59,7 @@ describe('Engine: properties over random streams', () => {
           let expected = 0;
           for (const d of days) {
             const closing = engine.ledger.balance(account, { valueDay: d, exclude: isInterest });
-            if (closing > 0) expected += divRoundHalfUp(closing * 4, 10_000);
+            if (closing > 0) expected += divRoundHalfUp(closing * RATE.numerator, RATE.denominator);
           }
           const credited = engine.ledger.forAccount(account).find((e) => e.kind === 'INTEREST');
           expect({ account, interest: credited?.amount ?? 0 }).toEqual({
