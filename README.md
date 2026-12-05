@@ -15,6 +15,8 @@ pnpm replay           # replays the event stream and prints each day's report
 pnpm test             # the main test suite (green)
 pnpm test:failing     # the one deliberately failing test (red, see below)
 pnpm check            # format check, lint, type check and the main suite
+pnpm scale            # run-time benchmark on synthetic streams
+pnpm pdf              # builds dist/ARCHITECTURE.pdf (pandoc + typst, pinned by mise)
 ```
 
 If mise isn't activated in your shell, prefix commands with `mise exec --`, for example `mise exec -- pnpm replay`.
@@ -84,6 +86,7 @@ Compare it with the per-day sections to see what the back-valued events changed.
 
 ## Other docs
 
+- [ARCHITECTURE.md](ARCHITECTURE.md): scale, value dating in a regulated bank, the authorization lifecycle, and what was cut.
 - [NUMBERS.md](NUMBERS.md): every constant and why it has that value.
 - [AMBIGUITIES.md](AMBIGUITIES.md): every point where the rules allow more than one reading, and the reading chosen.
 - [REJECTED.md](REJECTED.md): acceptance criteria refused, and approaches dropped along the way.

@@ -460,3 +460,5 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
   - 5% VAT on fee-based services, from secondary tax guides.
   - Softened two lines that went beyond the sources.
 - **Layout:** rendered the pages to PNG through typst to inspect them, since no PDF viewer is installed. Fixed centred, justified table cells and tables jumping whole to the next page, which stranded their headings: left-aligned columns, breakable table figures, no justification in cells. 4 pages.
+
+**09:09 — README links ARCHITECTURE.md** and lists `pnpm scale` and `pnpm pdf`.
