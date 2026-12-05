@@ -62,6 +62,8 @@ export class AlreadyReversed extends Data.TaggedError('AlreadyReversed')<{
 export class DuplicateEventId extends Data.TaggedError('DuplicateEventId')<{
   readonly eventId: string;
   readonly firstDay: Day;
+  /** What already holds the id: an earlier event, or a ledger entry (e.g. an instalment's). */
+  readonly clashesWith: 'event' | 'entry';
 }> {}
 
 /**

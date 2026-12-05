@@ -592,3 +592,13 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - **REJECTED §4:** why rejecting Auth-Z isn't inconsistent with posting late presentments. A late presentment settles an authorization we approved and recorded; Auth-Z has none, and there's no suspense account to post it to.
 - **README:** the control report row lists every flag wording, including `NOT CHECKED (ignore)`; `pnpm scale --quick` is documented.
 - **WORKLOG:** the README entry on 2026-12-04 says 14:45, but its commit is at 14:46:24. The time was read from `date` while the entry was written, a minute before the commit. Left as written, since the header promises commit times and the difference is under two minutes; noted here.
+
+**10:03 — Small fixes from the second review round.**
+
+- "1 days back" in the back-value error is now "1 day back", through one `daysBack` helper shared with the control report.
+- An id clashing with an instalment's entry id was reported as "already used … by a different event". `DuplicateEventId` now records what holds the id (`clashesWith: 'event' | 'entry'`), and the message says which.
+- The canonical form used for the content hash sorted keys with `localeCompare`, which depends on locale. It now uses plain code-unit order.
+- `describeError` and `formatFinal` are no longer exported; only `report.ts` uses them.
+- `formatReplay(engine)` takes just the engine. The engine exposes its `config`, so the accounts and last day can't drift from what the engine ran with.
+- Not done, by choice: splitting `engine.ts` (now about 850 lines) into separate idempotency and control modules. Too much churn this late for a readability gain.
+- 109 tests, replay byte-identical.

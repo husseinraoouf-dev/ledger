@@ -16,6 +16,9 @@ function currencyLookup(accounts: ReadonlyArray<Account>): (id: string) => Curre
   };
 }
 
+/** "1 day back", "3 days back". */
+const daysBack = (n: number): string => `${n} day${n === 1 ? '' : 's'} back`;
+
 const money = (amount: Minor, currency: Currency): string =>
   `${currency} ${format(amount, currency)}`;
 
@@ -39,7 +42,7 @@ function describeEvent(outcome: EventOutcome, currencyOf: (id: string) => Curren
   return `  ${event.id.padEnd(4)} ${event.account}  ${what}, value Day ${event.valueDay}  -> ${outcome.status}${parts}${late}${resent}`;
 }
 
-export function describeError(error: EngineError): string {
+function describeError(error: EngineError): string {
   switch (error._tag) {
     case 'UnknownAccount':
       return `unknown account ${error.account}`;
@@ -60,11 +63,11 @@ export function describeError(error: EngineError): string {
     case 'EventTooOld':
       return `${error.eventId} is dated Day ${error.day}, before the idempotency cut (Day ${error.cutDay}): too old to accept; nothing posted`;
     case 'DuplicateEventId':
-      return `${error.eventId} was already used on Day ${error.firstDay} by a different event; nothing posted`;
+      return `${error.eventId} is already the id of ${error.clashesWith === 'event' ? 'a different event' : 'a ledger entry'} (Day ${error.firstDay}); nothing posted`;
     case 'AuthorizationIdReused':
       return `${error.eventId} reuses ${error.authId}, which was already decided; nothing posted`;
     case 'BackValueBeyondLimit':
-      return `${error.eventId} is value-dated Day ${error.valueDay}, ${error.bookingDay - error.valueDay} days back, beyond the ${error.backValueDays}-day limit, without a second approval; nothing posted`;
+      return `${error.eventId} is value-dated Day ${error.valueDay}, ${daysBack(error.bookingDay - error.valueDay)}, beyond the ${error.backValueDays}-day limit, without a second approval; nothing posted`;
     case 'ValueDateInFuture':
       return `${error.eventId} is value-dated Day ${error.valueDay}, after its booking day ${error.bookingDay}`;
     case 'WindowClosed':
@@ -150,7 +153,7 @@ function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>)
             ? 'beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)'
             : 'beyond limit: NOT CHECKED (ignore)';
     lines.push(
-      `  ${x.event.id.padEnd(4)} ${x.account}  ${format(x.amount, c)}  value Day ${x.valueDay}, ${back} day${back === 1 ? '' : 's'} back  ${approval}`,
+      `  ${x.event.id.padEnd(4)} ${x.account}  ${format(x.amount, c)}  value Day ${x.valueDay}, ${daysBack(back)}  ${approval}`,
     );
     for (const d of x.decisions) {
       lines.push(
@@ -204,25 +207,17 @@ export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): 
 }
 
 /** The whole replay as printed by `pnpm replay`: every day's section, then the final view. */
-export function formatReplay(
-  engine: Engine,
-  reports: ReadonlyArray<DayReport>,
-  accounts: ReadonlyArray<Account>,
-  lastDay: Day,
-): string {
+export function formatReplay(engine: Engine): string {
+  const { accounts, lastDay } = engine.config;
   const sections = [
-    ...reports.map((report) => formatDay(report, accounts)),
+    ...engine.reports.map((report) => formatDay(report, accounts)),
     formatFinal(engine, accounts, lastDay),
   ];
   return `${sections.join('\n\n')}\n`;
 }
 
 /** Every day as known after the last close: the corrected history. */
-export function formatFinal(
-  engine: Engine,
-  accounts: ReadonlyArray<Account>,
-  lastDay: Day,
-): string {
+function formatFinal(engine: Engine, accounts: ReadonlyArray<Account>, lastDay: Day): string {
   const lines = [`=== Final view: every day as known after Day ${lastDay} ===`];
   for (const account of accounts) {
     const c = account.currency;

@@ -183,7 +183,8 @@ export interface DayReport {
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b));
+    // Plain code-unit order, not localeCompare: the hash must not depend on locale.
+    const entries = Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
   }
   return JSON.stringify(value);
@@ -284,6 +285,11 @@ export class Engine {
 
   get interest(): ReadonlyArray<InterestRecord> {
     return this.#interest;
+  }
+
+  /** The configuration this engine runs with. */
+  get config(): EngineConfig {
+    return this.#config;
   }
 
   get reports(): ReadonlyArray<DayReport> {
@@ -397,7 +403,10 @@ export class Engine {
 
   #resend(event: Event, seen: Processed): Effect.Effect<EventOutcome, EngineError> {
     if (contentHash(event) !== seen.hash) {
-      return this.#reject(event, new DuplicateEventId({ eventId: event.id, firstDay: seen.day }));
+      return this.#reject(
+        event,
+        new DuplicateEventId({ eventId: event.id, firstDay: seen.day, clashesWith: 'event' }),
+      );
     }
     const { status, error } = seen;
     const outcome: EventOutcome = {
@@ -417,7 +426,13 @@ export class Engine {
     const taken = ids.map((id) => this.ledger.find(id)).find((e) => e !== undefined);
     return taken === undefined
       ? Effect.void
-      : Effect.fail(new DuplicateEventId({ eventId: event.id, firstDay: taken.bookingDay }));
+      : Effect.fail(
+          new DuplicateEventId({
+            eventId: event.id,
+            firstDay: taken.bookingDay,
+            clashesWith: 'entry',
+          }),
+        );
   }
 
   #account(

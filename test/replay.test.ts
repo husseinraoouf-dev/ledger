@@ -11,8 +11,8 @@ import { config, events } from '../src/stream.ts';
 describe('Printed replay', () => {
   it('matches the pinned output exactly', async () => {
     const engine = new Engine(config);
-    const reports = Effect.runSync(engine.run(events));
-    const text = formatReplay(engine, reports, config.accounts, config.lastDay);
+    Effect.runSync(engine.run(events));
+    const text = formatReplay(engine);
     await expect(text).toMatchFileSnapshot('./snapshots/replay.txt');
   });
 });

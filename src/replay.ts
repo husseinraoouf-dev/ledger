@@ -10,5 +10,5 @@ import { formatReplay } from './report.ts';
 import { config, events } from './stream.ts';
 
 const engine = new Engine(config);
-const reports = Effect.runSync(engine.run(events));
-process.stdout.write(formatReplay(engine, reports, config.accounts, config.lastDay));
+Effect.runSync(engine.run(events));
+process.stdout.write(formatReplay(engine));
