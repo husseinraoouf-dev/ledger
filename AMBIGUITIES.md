@@ -312,3 +312,17 @@ The spec's rules don't mention expiry. Card networks do: an issuer may keep an u
   - **Reading B, post it and flag it.** The money moves as presented. There is no hold left to release, and the authorization is marked SETTLED with `latePresentment` for operations to review. The issuer may have lost some dispute rights, but that is a separate process.
   - **Chosen: B.** A late presentment larger than the original hold is still refused, as for any settlement (item 22).
 - **In this stream** nothing expires: Auth-A is settled two days after approval, and Auth-B is declined.
+
+### 41. The same event id arriving twice
+
+The spec's stream has unique ids, and the rules don't say what a repeated one means. Payment messages do get delivered more than once (a network retry, a resend after a timeout, a file uploaded twice), so the engine needs an answer.
+
+- **Reading A, process it again:** double-posts a retried credit or settlement. Not acceptable for money.
+- **Reading B, reject any repeated id:** safe, but a genuine retry then shows up as an error, and the sender can't tell "you already have it" from "something is wrong".
+- **Reading C, idempotent:** the same event again gets the original outcome back and posts nothing. A _different_ event under a used id is a conflict, rejected with `DuplicateEventId`.
+- **Chosen: C,** which is how payment APIs and card networks treat a message id.
+  - "The same event" means identical content (compared on a canonical form).
+  - A resend of a rejected event gets the same rejection, not a second attempt and not a second error. The first answer stands.
+  - Two related clashes are rejected with typed errors instead of crashing: an authorization id reused under a new event id (`AuthorizationIdReused`), and an event id equal to an existing entry id, such as an instalment's `C1-2`.
+- **In production** the remembered ids would live in a store with a retention period. The in-memory map here grows with every event, which is one more piece of unbounded state for the architecture doc.
+- **In this stream** every id is unique, so nothing changes.

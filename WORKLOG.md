@@ -429,3 +429,5 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
   - Mutation check (remembered ids ignored): 4 tests fail, including the property.
   - Deep run: 5,000 streams per property, all pass. 95 tests.
   - Replay byte-identical.
+
+**08:39 — Docs for idempotency.** New AMBIGUITIES item 41: reprocess, reject or idempotent (chosen), what "the same event" means, why a resent rejection keeps its first answer, and the remembered-id map as one more unbounded state for the architecture doc. The README's Events row explains the `resend` marker.
