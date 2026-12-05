@@ -65,7 +65,8 @@ export function format(minor: Minor, currency: Currency): string {
 
 /**
  * Integer division rounded half-up (ties away from zero), computed exactly
- * in integers. Used for every derived amount, e.g. interest = balance * 4 / 10000.
+ * in integers. A general helper and the tests' reference; interest itself uses
+ * `mulDivRoundHalfUp`, which multiplies in BigInt first.
  */
 export function divRoundHalfUp(numerator: number, denominator: number): number {
   assertSafeInteger(numerator, 'numerator');

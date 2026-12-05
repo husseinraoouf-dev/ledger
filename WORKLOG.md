@@ -1,6 +1,6 @@
 # WORKLOG
 
-Times are local (UTC+01:00). Each entry is committed together with the work it describes, and its time is that commit's time (see the correction at 16:40 on 2026-12-04). How the work was paced, and why some commits are seconds apart, is explained in the 09:36 entry on 2026-12-05.
+Times are local (UTC+01:00). Each entry is committed together with the work it describes, and its time is within a minute or two of that commit's time: it is read from the clock while the entry is written, just before committing (see the correction at 16:40 on 2026-12-04). How the work was paced, and why some commits are seconds apart, is explained in the 09:36 entry on 2026-12-05.
 
 ## 2026-12-03
 
@@ -687,3 +687,11 @@ The report's fallbacks are gone. My first splice left a fragment of the old inte
 - **Tests:** the property tests read the fee and rate from the config instead of hard-coding 2500 and 4/10000; the criteria test's non-null assertion became a clear error.
 - **`Engine`:** the public getters now come after all the private fields.
 - Two tests. 126 tests, replay byte-identical.
+
+**10:40 — Docs brought in line with the code (fourth review round).**
+
+- **"Re-check from Day 1" was stale** in four places: the `engine.ts` header and AMBIGUITIES #3, #7 and #9. The close re-checks only from the earliest value day touched since the last close. All four now say so; #7 now gives Day 2's actual checks (its own close, then Days 5 and 6).
+- **Rounding:** `divRoundHalfUp` was described as the production rounding, but interest uses `mulDivRoundHalfUp`. The doc comment and NUMBERS now say which does what. NUMBERS also gains `MAX_INSTALMENTS` (12, and why not half).
+- **WORKLOG header:** two entries are a minute off their commits (the README entry, and the impact-line entry). Times are read from the clock while writing, just before committing. The header now says "within a minute or two" instead of promising the exact commit time.
+- **ARCHITECTURE:** the 100× range is widened to 1.5–2.2 s (one run measured 2.1 s). Auth-A's row now says what the replay prints: posts 185, releases the 200 hold, 15 back to available. §2 presents one control (the back-value limit with maker-checker), with the exception report as how its decisions are seen. PDF rebuilt, 3 pages.
+- **README:** the property-test list now names all twelve rules checked.

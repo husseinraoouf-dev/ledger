@@ -54,7 +54,7 @@ Nothing in the stream lands exactly on 0.00, so each boundary has its own test: 
 
 ### Rounding: half-up (ties away from zero), in integers
 
-- `divRoundHalfUp(n, d)`: take the quotient q and remainder r of |n| / d, and round up when r ≥ d − r (at least half). All integer arithmetic, exact for every safe integer. Example: Day 4's interest is 46500 × 4 / 10000 = 186000 / 10000, which gives q = 18 and r = 6000 ≥ 4000, so 19 fils = 0.19.
+- **Interest is computed by `mulDivRoundHalfUp(balance, 4, 10000)`:** multiply in BigInt, then round half-up. `divRoundHalfUp(n, d)` is the same rounding for an already-multiplied numerator: take the quotient q and remainder r of |n| / d, and round up when r ≥ d − r (at least half). All integer arithmetic, exact for every safe integer. Example: Day 4's interest is 46500 × 4 / 10000 = 186000 / 10000, which gives q = 18 and r = 6000 ≥ 4000, so 19 fils = 0.19.
 - The first version computed floor((2n + d) / 2d). That is the same formula on paper, but it is off by one once 2n + d passes 2^53, the limit of exact integers in a JavaScript number. A property test found it (see [WORKLOG.md](WORKLOG.md)); no amount in this stream comes anywhere near that limit.
 - **Why half-up and not half-even (banker's rounding)?** The rules don't name a mode. Half-up is the common convention for customer-facing amounts and is what a customer checking by hand would expect. Half-even removes a small upward bias over millions of roundings, which matters for a bank's books at scale, not for one account over six days.
 - **Does the choice change anything here?** No. A tie needs a fractional part of exactly .5 fil. The raw daily accruals in this stream are 10, 10, 26, 18.6, 18.6, 18.6 and 0.2 fils for AED, and 4 for BHD, so none is a tie. Both modes give identical numbers. This is stated so nobody has to take it on trust: the test for `divRoundHalfUp` includes explicit tie cases.
@@ -91,6 +91,11 @@ Modelled on Oracle FLEXCUBE's "Back Value Days" branch parameter: how many calen
 - **Why not half (3)?** In this stream it makes no difference, and neither does 2. Auth-A is approved on Day 2 and settled on Day 4, two days later; Auth-B is declined.
 - **Only an expiry under 2 days changes the output.** With 1 day, Auth-A expires at Day 3's close, so Day 3 shows 650.00 available instead of 450.00. Its Day 4 settlement is then a flagged late presentment. The ledger is unchanged, because the settlement still posts 185.00.
 - **That is the real risk of an expiry that is too short:** the customer is shown, and can spend, money already promised to a merchant. Too long has the opposite cost: money held for a transaction that will never come.
+
+### Most instalments per credit: 12 → `MAX_INSTALMENTS` (`src/engine.ts`)
+
+- **Why 12:** a year of monthly parts, the largest split a real credit would plausibly need. E10 uses 3. Above the cap a credit is refused (`InvalidAmount`).
+- **Why not half (6)?** Six would also cover this stream. The cap is a sanity bound, not a business rule: without one, a single credit with 200,000 instalments wrote 200,000 entries. Any value from 3 to a few dozen would serve.
 
 ### Largest single event amount: 10^13 minor units → `MAX_EVENT_MINOR` (`src/engine.ts`)
 

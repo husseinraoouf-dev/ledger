@@ -11,7 +11,7 @@ The core keeps two append-only logs: ledger entries and authorization records. E
 | Load (events)                          | First version                 | Now       |
 | :------------------------------------- | :---------------------------- | :-------- |
 | 100 accounts × 30 days (30,000)        | 220.7 s                       | 0.7–1.1 s |
-| 1,000 accounts × 6 days (60,000, 100×) | > 53 min (stopped unfinished) | 1.5–2.0 s |
+| 1,000 accounts × 6 days (60,000, 100×) | > 53 min (stopped unfinished) | 1.5–2.2 s |
 
 Three changes fixed it, each already standard in core banking systems:
 
@@ -44,7 +44,7 @@ A back-valued entry changes days the customer, the regulator and the bank's book
 - **Fraud and AML.** Back-dating can dodge a fee, earn interest on money that wasn't there, or blur the timeline monitoring relies on. The insider case is the hardest to see.
 - **Decisions on a wrong balance.** Auth-B was declined against a balance that only existed because of an entry later reversed. The reversal restores the money, not the decline. That is the deliberately failing test.
 
-**The control I would add, and have built: a back-value limit with maker-checker approval, plus a daily exception report.**
+**The one control I would add, and have built: a back-value limit with maker-checker approval.** Its daily exception report is how the control's decisions are seen and acted on.
 
 - **The limit.** It follows Oracle FLEXCUBE's "Back Value Days". Within the limit an entry posts normally. Beyond it, it needs a second approver and a reason code; without one the bank chooses _error_ (block), _override_ (post and log) or _ignore_. The value date is never moved.
 - **The report.** It lists every back-valued entry, its approval status, and the authorization decisions it would have flipped had it been known.
@@ -55,15 +55,15 @@ A back-valued entry changes days the customer, the regulator and the bank's book
 
 States: APPROVED (holding funds), DECLINED, SETTLED, EXPIRED. Every ending other than a settlement that matches its hold:
 
-| How it ends                         | Real-world scenario                                              | Model                                  | Behaviour I would mandate                                             |
-| :---------------------------------- | :--------------------------------------------------------------- | :------------------------------------- | :-------------------------------------------------------------------- |
-| **Declined**                        | Insufficient funds (Auth-B)                                      | No hold; a status, not an error        | Final. If its balance is later restated, flag it (the control report) |
-| **Settled below the hold**          | Tip adjustment, split shipment (Auth-A)                          | Posts it, releases the whole hold      | Follow the network: release on final clearing, keep on multi-clearing |
-| **Expired**                         | Merchant never presents (hotel, fuel)                            | Released at close of decision day + 7  | Expiry per network and type (Visa 5–30 days, Mastercard 7 or 30)      |
-| **Settled after expiry**            | Late presentment                                                 | Posted and flagged; no hold to release | Post it (the issuer still owes the network), review dispute rights    |
-| **Settlement above hold**           | Tips, fuel                                                       | Rejected; stays open until expiry      | Accept within a per-merchant-category tolerance                       |
-| **Still approved at the end**       | Never presented within the window (Auth-B, had it been approved) | Hold stays active until day + 7        | Correct: it still reduces available. Report open holds at period end  |
-| **Merchant cancels** (not modelled) | Order cancelled before clearing                                  | Not modelled; waits for expiry         | An authorization-reversal message releases the hold at once           |
+| How it ends                         | Real-world scenario                                              | Model                                                   | Behaviour I would mandate                                             |
+| :---------------------------------- | :--------------------------------------------------------------- | :------------------------------------------------------ | :-------------------------------------------------------------------- |
+| **Declined**                        | Insufficient funds (Auth-B)                                      | No hold; a status, not an error                         | Final. If its balance is later restated, flag it (the control report) |
+| **Settled below the hold**          | Tip adjustment, split shipment (Auth-A)                          | Posts 185, releases the 200 hold (15 back to available) | Follow the network: release on final clearing, keep on multi-clearing |
+| **Expired**                         | Merchant never presents (hotel, fuel)                            | Released at close of decision day + 7                   | Expiry per network and type (Visa 5–30 days, Mastercard 7 or 30)      |
+| **Settled after expiry**            | Late presentment                                                 | Posted and flagged; no hold to release                  | Post it (the issuer still owes the network), review dispute rights    |
+| **Settlement above hold**           | Tips, fuel                                                       | Rejected; stays open until expiry                       | Accept within a per-merchant-category tolerance                       |
+| **Still approved at the end**       | Never presented within the window (Auth-B, had it been approved) | Hold stays active until day + 7                         | Correct: it still reduces available. Report open holds at period end  |
+| **Merchant cancels** (not modelled) | Order cancelled before clearing                                  | Not modelled; waits for expiry                          | An authorization-reversal message releases the hold at once           |
 
 Settlements to the wrong account and reused authorization ids are rejected with typed errors. A settlement with no authorization at all (Auth-Z) is rejected and nothing posts. In production the issuer may still owe the network, so it belongs in a suspense account for investigation.
 

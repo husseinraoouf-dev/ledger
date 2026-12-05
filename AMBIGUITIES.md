@@ -32,7 +32,7 @@ Terms used throughout:
 ### 3. Back-dated days are reassessed, not just the current day
 
 - **Alternative:** only ever test the current processing day. E7 would then cause a single fee, on Day 5, and Days 2 and 4 would never be charged.
-- **Chosen:** at every close, walk all value days from Day 1 to today and charge any day that is negative and has no net fee. Under the rule "assessed when that day's closing balance is negative", a day that turns out to have closed negative should carry a fee, whenever that is learned.
+- **Chosen:** at every close, re-check the value days from the earliest one an event touched since the last close, through today, and charge any day that is negative and has no net fee. (Earlier days were checked at a previous close and haven't changed.) Under the rule "assessed when that day's closing balance is negative", a day that turns out to have closed negative should carry a fee, whenever that is learned.
 - **Consequence:** E7 causes three fees (value Days 2, 4 and 5). That is why criterion 2 ("exactly one fee") is refused; see [REJECTED.md](REJECTED.md).
 - **What the alternative would mean:** the outcome would depend on when the bank happened to learn of an entry, not on what the account's balance was. Two customers with identical value-dated histories would pay different fees.
 
@@ -62,7 +62,7 @@ The most consequential choice in the ledger.
 
 ### 7. "Once per day per account" across repeated assessments
 
-A value day can be tested at many closes: Day 2 is tested at the close of Days 2, 3, 4, 5 and 6.
+A value day can be tested at many closes: in this stream Day 2 is tested at its own close and again at the closes of Days 5 and 6, when E7 and E9 touch it.
 "Once" is read as **at most one net fee per value day per account**, whatever the number of assessments. The fee walk checks the net of fees and refunds already booked for that value day before charging again. So Day 5's close charges Day 2's fee, and Day 6's close does not charge it a second time.
 
 ### 8. The BHD account has no overdraft fee
@@ -82,7 +82,7 @@ Each day's interest depends on that day's closing balance, and E7, E9 and E10 ch
 
 - **Reading A, accruals are final:** record each day's accrual when the day closes and never revisit it. ACC-001 would capitalize **0.84**.
 - **Reading B, recompute on the final balances:** recompute every day at the end and capitalize the sum, with no record of what was accrued along the way.
-- **Chosen: C, lock and adjust.** Each day's accrual is recorded when it closes and never changed. At each later close, every past day is recomputed on its restated balance, and any difference is recorded as an ADJUSTMENT dated today. This is how core banking systems handle back-valued entries: the daily accrual report stays true as of the day it was produced, and the corrections are visible.
+- **Chosen: C, lock and adjust.** Each day's accrual is recorded when it closes and never changed. At each later close, every past day from the earliest one an event touched is recomputed on its restated balance, and any difference is recorded as an ADJUSTMENT dated today. This is how core banking systems handle back-valued entries: the daily accrual report stays true as of the day it was produced, and the corrections are visible.
 - **Result:** the same total as B (**1.03**) with the audit trail of A. Day 5 records −0.55 for Days 2–4, Day 6 records +0.74 for Days 2–5, plus Day 6's 0.19.
 - **Why not A:** 0.84 is not the sum of rounded daily accruals on the account's actual daily balances, so it breaks the exact-sum rule. It underpays the customer 0.19 for Day 5, which was really at 465.00.
 

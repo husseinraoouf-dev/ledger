@@ -5,14 +5,16 @@
 // arrival: it is booked on the current day and keeps its value date, so it
 // restates the past like any other back-valued entry.
 //
-// Day close, for each account:
-//   Fees. Walk every value day from Day 1 to today. A day is fee-worthy when
+// Day close, for each account. Each step starts from the earliest value day an
+// event touched since the last close (today if none): earlier days were settled
+// at a previous close and can't have changed.
+//   Fees. Walk the value days from there to today. A day is fee-worthy when
 //   its closing balance, not counting its own fee, is negative. Charge a
 //   missing fee, or reverse a fee that is no longer warranted, as a new entry
 //   booked today and value-dated to that day. Walking in order matters: a fee
 //   lowers the balance of every later day.
 //
-//   Interest. For each past day, recompute the accrual on the restated closing
+//   Interest. For each of those past days, recompute the accrual on the restated closing
 //   balance and record the difference as an adjustment. Then record today's
 //   accrual. Accruals live in their own append-only journal; they are not
 //   money in the account until capitalized.
@@ -20,7 +22,7 @@
 //   Capitalization, on the last day only: credit the sum of every accrual
 //   and adjustment as one INTEREST entry.
 //
-//   Restatements. List every past day whose closing balance differs from the
+//   Restatements. List each of those past days whose closing balance differs from the
 //   one we last reported, so the output shows what a late entry changed.
 
 import { createHash } from 'node:crypto';
