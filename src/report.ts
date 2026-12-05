@@ -168,12 +168,25 @@ function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>)
     const a = report.accounts.find((r) => r.account.id === id);
     if (a === undefined) continue;
     const c = a.account.currency;
-    const fees = a.fees.filter((f) => f.valueDay < report.day).reduce((s, f) => s + f.amount, 0);
+    // Fees this close booked for earlier days (today's own fee isn't a restatement).
+    const past = a.fees.filter((f) => f.valueDay < report.day);
+    const total = (kind: Entry['kind']) =>
+      Math.abs(past.filter((f) => f.kind === kind).reduce((s, f) => s + f.amount, 0));
+    const charged = total('FEE');
+    const refunded = total('FEE_REVERSAL');
+    const fees =
+      [
+        charged > 0 ? `${format(charged, c)} charged` : '',
+        refunded > 0 ? `${format(refunded, c)} refunded` : '',
+      ]
+        .filter(Boolean)
+        .join(' and ') || 'none';
     const adjusted = a.interest
       .filter((r) => r.kind === 'ADJUSTMENT')
       .reduce((s, r) => s + r.amount, 0);
+    const n = a.restated.length;
     lines.push(
-      `  impact on ${id}: ${a.restated.length} past day(s) restated, past-day fees ${fees > 0 ? '+' : ''}${format(fees, c)}, interest adjustments ${adjusted > 0 ? '+' : ''}${format(adjusted, c)}`,
+      `  impact on ${id}: ${n} past day${n === 1 ? '' : 's'} restated; fees for past days: ${fees}; interest adjustments ${adjusted > 0 ? '+' : ''}${format(adjusted, c)}`,
     );
   }
   return lines;

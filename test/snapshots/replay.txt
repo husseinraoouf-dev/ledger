@@ -87,7 +87,7 @@ Errors
 Back-valued entries (control report)
   E7   ACC-001  -620.00  value Day 2, 3 days back  beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)
        Auth-A was APPROVED on Day 2 (available after 50.00); with E7 known it would have been DECLINED (-570.00)
-  impact on ACC-001: 3 past day(s) restated, past-day fees -50.00, interest adjustments -0.55
+  impact on ACC-001: 3 past days restated; fees for past days: 50.00 charged; interest adjustments -0.55
 
 === Day 6 ===
 Events
@@ -117,8 +117,8 @@ Back-valued entries (control report)
   E9   ACC-001  620.00  value Day 2, 4 days back  beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)
        Auth-B was DECLINED on Day 5 (available after -245.00); with E9 known it would have been APPROVED (375.00)
   E10  ACC-002  10.000  value Day 5, 1 day back  beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)
-  impact on ACC-001: 4 past day(s) restated, past-day fees +75.00, interest adjustments +0.74
-  impact on ACC-002: 1 past day(s) restated, past-day fees 0.000, interest adjustments +0.004
+  impact on ACC-001: 4 past days restated; fees for past days: 75.00 refunded; interest adjustments +0.74
+  impact on ACC-002: 1 past day restated; fees for past days: none; interest adjustments +0.004
 
 === Final view: every day as known after Day 6 ===
 ACC-001 (AED)
