@@ -27,7 +27,16 @@ describe('Criterion 6, taken literally', () => {
       yield* counterfactual.run(events.filter((e) => e.id !== 'E7' && e.id !== 'E9'));
 
       // These parts PASS. Our design restores them:
-      // - The ledger balance: E9 nets E7 to zero from Day 2 onward.
+      // - Every day's closing balance and net fee: E9 nets E7 to zero from Day 2
+      //   onward, and the fees E7 caused are refunded.
+      for (const day of [1, 2, 3, 4, 5, 6]) {
+        expect(real.ledger.balance('ACC-001', { valueDay: day })).toBe(
+          counterfactual.ledger.balance('ACC-001', { valueDay: day }),
+        );
+        expect(real.ledger.netFees('ACC-001', day)).toBe(
+          counterfactual.ledger.netFees('ACC-001', day),
+        );
+      }
       expect(endOf(real)?.closing).toBe(endOf(counterfactual)?.closing); // 466.03 both
       // - Interest: back-valued adjustments recompute every day, so both give 1.03.
       expect(real.ledger.find('INTEREST:ACC-001:day-6')?.amount).toBe(

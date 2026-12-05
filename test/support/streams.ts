@@ -10,12 +10,15 @@
 // - reversals reference an earlier credit or debit, sometimes the same one
 //   twice, sometimes one that doesn't exist, and sometimes value-dated before
 //   their target (refused since AMBIGUITIES.md item 36).
+// - about a quarter of the events are on the BHD account (ACC-002), and credits
+//   may be split into up to 3 instalments; settlements and reversals go to the
+//   account of what they reference.
 // Invalid references are kept on purpose: they must be rejected cleanly.
 
 import { Arbitrary, Schema } from 'effect';
 import type { EngineConfig } from '../../src/engine.ts';
 import type { Event } from '../../src/events.ts';
-import { format } from '../../src/money.ts';
+import { type Currency, format } from '../../src/money.ts';
 
 export const config: EngineConfig = {
   accounts: [
@@ -46,6 +49,10 @@ const Step = Schema.Struct({
   pick: intBetween(0, 1_000),
   /** Settlement amount as a percentage of its hold. */
   percent: intBetween(1, 120),
+  /** 0 puts the event on the BHD account (ACC-002); 1-3 on ACC-001. */
+  account: intBetween(0, 3),
+  /** Instalments for a credit. */
+  instalments: intBetween(1, 3),
 });
 type Step = typeof Step.Type;
 
@@ -57,41 +64,45 @@ export const steps = (options?: { readonly kinds?: ReadonlyArray<Step['kind']> }
     ),
   );
 
-/** Turn steps into a valid stream of events for ACC-001 (AED). */
+/** Turn steps into a valid stream of events for both accounts. */
 export function toEvents(all: ReadonlyArray<Step>): Event[] {
   const ordered = all.toSorted((a, b) => a.arrives - b.arrives);
   const events: Event[] = [];
-  const auths: Array<{ authId: string; held: number }> = [];
-  const postings: string[] = [];
+  const auths: Array<{ authId: string; held: number; account: string; currency: Currency }> = [];
+  const postings: Array<{ id: string; account: string }> = [];
 
   ordered.forEach((step, i) => {
     const id = `G${i + 1}`;
     // A late event is listed in arrival order but dated earlier (never before Day 1).
     const day = Math.max(1, step.arrives - step.lateBy);
     const valueDay = Math.max(1, day - step.valueBack);
-    const base = { id, day, account: ACC, valueDay } as const;
-    const amount = format(step.amount, 'AED');
+    const [account, currency] =
+      step.account === 0 ? (['ACC-002', 'BHD'] as const) : ([ACC, 'AED'] as const);
+    const base = { id, day, valueDay } as const;
+    const amount = format(step.amount, currency);
 
     switch (step.kind) {
       case 'Credit':
-        // Credits up to 3,000.00, debits up to 1,000.00: otherwise random debits keep
-        // the account so negative that almost every authorization is declined.
+        // Credits up to 3x the debit range: otherwise random debits keep the
+        // account so negative that almost every authorization is declined.
         events.push({
           ...base,
+          account,
           _tag: 'Credit',
-          currency: 'AED',
-          amount: format(step.amount * 3, 'AED'),
+          currency,
+          amount: format(step.amount * 3, currency),
+          ...(step.instalments > 1 ? { instalments: step.instalments } : {}),
         });
-        postings.push(id);
+        postings.push({ id, account });
         return;
       case 'Debit':
-        events.push({ ...base, _tag: 'Debit', currency: 'AED', amount });
-        postings.push(id);
+        events.push({ ...base, account, _tag: 'Debit', currency, amount });
+        postings.push({ id, account });
         return;
       case 'Authorization': {
         const authId = `Auth-${id}`;
-        events.push({ ...base, _tag: 'Authorization', currency: 'AED', authId, amount });
-        auths.push({ authId, held: step.amount });
+        events.push({ ...base, account, _tag: 'Authorization', currency, authId, amount });
+        auths.push({ authId, held: step.amount, account, currency });
         return;
       }
       case 'Settlement': {
@@ -101,21 +112,28 @@ export function toEvents(all: ReadonlyArray<Step>): Event[] {
           auth === undefined
             ? step.amount
             : Math.max(1, Math.floor((auth.held * step.percent) / 100));
+        const on = auth ?? { account, currency };
         events.push({
           ...base,
+          account: on.account,
           _tag: 'Settlement',
-          currency: 'AED',
+          currency: on.currency,
           authId: auth?.authId ?? 'Auth-UNKNOWN',
-          amount: format(settled, 'AED'),
+          amount: format(settled, on.currency),
         });
         return;
       }
       case 'Reversal': {
         const target =
           postings.length === 0 || step.pick % 10 === 0
-            ? 'NO-SUCH-ENTRY'
+            ? undefined
             : postings[step.pick % postings.length];
-        events.push({ ...base, _tag: 'Reversal', target: target ?? 'NO-SUCH-ENTRY' });
+        events.push({
+          ...base,
+          account: target?.account ?? account,
+          _tag: 'Reversal',
+          target: target?.id ?? 'NO-SUCH-ENTRY',
+        });
         return;
       }
     }

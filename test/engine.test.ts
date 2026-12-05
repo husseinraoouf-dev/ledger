@@ -707,6 +707,25 @@ describe('Engine: back-valuation control', () => {
     }),
   );
 
+  it.effect(
+    "a decision made before the entry's value day is not listed, even if the amount would flip it",
+    () =>
+      Effect.gen(function* () {
+        const engine = new Engine({
+          ...config,
+          backValueControl: { backValueDays: 0, beyondLimit: 'override' },
+        });
+        yield* engine.submit(credit('C1', 1, '100.00'));
+        yield* engine.submit(authorize('A1', 1, 'Auth-1', '95.00')); // Day 1: 5.00 left
+        yield* engine.submit(authorize('A2', 2, 'Auth-2', '1.00')); // Day 2: 4.00 left
+        // Day 3: a 10.00 debit value-dated Day 2. On amount alone it would flip both,
+        // but it counts from Day 2, so a Day 1 decision could never have seen it.
+        yield* engine.submit(debit('D1', 3, '10.00', 2));
+        const report = engine.closeDay();
+        expect(report.backValued[0]?.decisions.map((d) => d.authId)).toEqual(['Auth-2']);
+      }),
+  );
+
   it.effect('override: a decision the back-valued entry would flip is listed, others are not', () =>
     Effect.gen(function* () {
       const engine = new Engine({

@@ -10,6 +10,7 @@ import { config as replayConfig } from '../src/stream.ts';
 import { ACC, config, steps, toEvents } from './support/streams.ts';
 
 const FEE = 2_500;
+const ACCOUNTS = ['ACC-001', 'ACC-002'] as const;
 const days = [1, 2, 3, 4, 5, 6] as const;
 /** Excludes nothing, but forces `balance` to sum the entries instead of using checkpoints. */
 const excludeNothing = () => false;
@@ -63,15 +64,17 @@ describe('Engine: properties over random streams', () => {
       Effect.gen(function* () {
         const engine = new Engine(config);
         yield* engine.run(toEvents(s));
-        for (const d of days) {
-          expect(engine.ledger.closing(ACC, d)).toBe(
-            engine.ledger.balance(ACC, { valueDay: d, exclude: excludeNothing }),
-          );
-          const fees = engine.ledger
-            .forAccount(ACC)
-            .filter((e) => isFee(e) && e.valueDay === d)
-            .reduce((sum, e) => sum + e.amount, 0);
-          expect(engine.ledger.netFees(ACC, d)).toBe(fees);
+        for (const account of ACCOUNTS) {
+          for (const d of days) {
+            expect(engine.ledger.closing(account, d)).toBe(
+              engine.ledger.balance(account, { valueDay: d, exclude: excludeNothing }),
+            );
+            const fees = engine.ledger
+              .forAccount(account)
+              .filter((e) => isFee(e) && e.valueDay === d)
+              .reduce((sum, e) => sum + e.amount, 0);
+            expect(engine.ledger.netFees(account, d)).toBe(fees);
+          }
         }
       }),
     runs,
@@ -114,8 +117,8 @@ describe('Engine: properties over random streams', () => {
           if (event._tag === 'Authorization') {
             // Close any days in between first: closing books fees, which move available.
             while (engine.day < event.day) engine.closeDay();
-            const available = engine.available(ACC);
-            const hold = Result.getOrThrow(parse(event.amount, 'AED'));
+            const available = engine.available(event.account);
+            const hold = Result.getOrThrow(parse(event.amount, event.currency));
             const outcome = yield* engine.submit(event);
             expect(outcome.status).toBe(available - hold >= 0 ? 'APPROVED' : 'DECLINED');
           } else {
@@ -133,15 +136,20 @@ describe('Engine: properties over random streams', () => {
       Effect.gen(function* () {
         const engine = new Engine(config);
         yield* engine.run(toEvents(s));
-        let open = 0;
+        const open = new Map<string, number>();
         for (const auth of engine.authorizations.all()) {
-          if (auth.status === 'APPROVED') open += auth.held;
+          if (auth.status === 'APPROVED')
+            open.set(auth.account, (open.get(auth.account) ?? 0) + auth.held);
           if (auth.status === 'SETTLED') {
             expect(auth.settledAmount).toBeLessThanOrEqual(auth.held);
-            expect(auth.released).toBe(auth.held - (auth.settledAmount ?? 0));
+            expect(auth.released).toBe(
+              auth.latePresentment === true ? 0 : auth.held - (auth.settledAmount ?? 0),
+            );
           }
         }
-        expect(engine.authorizations.activeHolds(ACC)).toBe(open);
+        for (const account of ACCOUNTS) {
+          expect(engine.authorizations.activeHolds(account)).toBe(open.get(account) ?? 0);
+        }
       }),
     runs,
   );
@@ -183,7 +191,7 @@ describe('Engine: reversal property', () => {
             _tag: 'Reversal',
             id: 'REV',
             day: 6,
-            account: ACC,
+            account: target.account,
             target: target.id,
             valueDay: target.valueDay,
           },
@@ -205,15 +213,17 @@ describe('Engine: hold expiry property', () => {
       Effect.gen(function* () {
         const engine = new Engine({ ...config, holdExpiryDays: expiry });
         const check = () => {
-          let open = 0;
+          const open = new Map<string, number>();
           for (const auth of engine.authorizations.all()) {
             if (auth.status !== 'APPROVED') continue;
-            open += auth.held;
+            open.set(auth.account, (open.get(auth.account) ?? 0) + auth.held);
             // Still open only while its expiry close hasn't happened yet.
             const closedThrough = engine.closed ? engine.day : engine.day - 1;
             expect(auth.decidedDay + expiry).toBeGreaterThan(closedThrough);
           }
-          expect(engine.authorizations.activeHolds(ACC)).toBe(open);
+          for (const account of ACCOUNTS) {
+            expect(engine.authorizations.activeHolds(account)).toBe(open.get(account) ?? 0);
+          }
         };
         for (const event of toEvents(s)) {
           yield* Effect.result(engine.submit(event));

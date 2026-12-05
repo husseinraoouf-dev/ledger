@@ -568,3 +568,12 @@ The fix:
 - `#reverse` now resolves a target that is an event id, not an entry id, to all of that event's parts. It reverses them together, one REVERSAL each (`R1-1`, `R1-2`, …), after checking every part first.
 - An entry id still reverses just that entry. If one part was already reversed on its own, reversing the whole event is refused with `AlreadyReversed` instead of being half done.
 - Two tests. AMBIGUITIES #26 describes both readings. 108 tests; replay byte-identical (E9 targets E7, a single entry).
+
+**10:00 — Three test gaps closed (review findings).**
+
+- **The control report's decided-day filter** (`decidedDay >= valueDay`) could be deleted without any test failing. New test: a Day 1 authorization that a Day 2 back-valued debit would flip on amount alone is not listed; the Day 2 one is. Mutation check: removing the filter now fails it.
+- **The failing test compared less than the README claims.** It now also checks that every day's closing balance and net fee match the counterfactual, Days 1–6, before the Auth-B assertion. It still fails only on Auth-B.
+- **The property generator only made AED events on ACC-001.** About a quarter of events now go to the BHD account. Credits are split into up to 3 instalments. Settlements and reversals go to the account of what they reference, so reversals by event id exercise the new split-reversal path.
+  - Three properties assumed every authorization was on ACC-001 and failed at once. They now read each event's own account and currency and compare holds per account.
+  - The checkpoint property now covers both accounts.
+  - Deep run: 5,000 streams per property, all pass. 109 tests.
