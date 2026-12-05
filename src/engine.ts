@@ -42,14 +42,7 @@ import {
 } from './errors.ts';
 import type { Approval, Event } from './events.ts';
 import { type Account, type AccountId, type Day, type Entry, FIRST_DAY, Ledger } from './ledger.ts';
-import {
-  type Currency,
-  divRoundHalfUp,
-  type InvalidAmount,
-  type Minor,
-  parse,
-  split,
-} from './money.ts';
+import { type Currency, divRoundHalfUp, InvalidAmount, type Minor, parse, split } from './money.ts';
 
 export interface EngineConfig {
   readonly accounts: ReadonlyArray<Account>;
@@ -181,6 +174,31 @@ function canonical(value: unknown): string {
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+/**
+ * Parse an event's amount. Events carry their direction in their type (a Credit
+ * adds, a Debit or Settlement takes away), so the amount itself must be a plain
+ * positive number: no sign, and not zero. Signed amounts exist only on ledger
+ * entries, which the engine writes itself (refunds, reversals, adjustments).
+ */
+function eventAmount(text: string, currency: Currency): Effect.Effect<Minor, InvalidAmount> {
+  if (/^\s*[-+]/.test(text)) {
+    return Effect.fail(
+      new InvalidAmount({
+        text,
+        currency,
+        reason: 'event amounts are unsigned; the event type gives the direction',
+      }),
+    );
+  }
+  return Effect.fromResult(parse(text, currency)).pipe(
+    Effect.flatMap((minor) =>
+      minor > 0
+        ? Effect.succeed(minor)
+        : Effect.fail(new InvalidAmount({ text, currency, reason: 'must be greater than zero' })),
+    ),
+  );
 }
 
 /** SHA-256 of an event's canonical form: what the idempotency map keeps instead of the event. */
@@ -416,14 +434,29 @@ export class Engine {
   ): Effect.Effect<Applied, EngineError> {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
-      const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
+      const amount = yield* eventAmount(event.amount, account.currency);
       const sign = kind === 'CREDIT' ? 1 : -1;
-      const parts = split(amount, instalments);
-      const ids = parts.map((_, i) => (parts.length === 1 ? event.id : `${event.id}-${i + 1}`));
-      yield* this.#idsFree(event, ids);
-      const entries = parts.map((part, i) =>
+      // Every instalment must be at least one minor unit, or a part would be zero.
+      if (!Number.isInteger(instalments) || instalments < 1 || instalments > amount) {
+        return yield* Effect.fail(
+          new InvalidAmount({
+            text: event.amount,
+            currency: account.currency,
+            reason: `can't be split into ${instalments} instalments of at least one minor unit`,
+          }),
+        );
+      }
+      const parts = split(amount, instalments).map((part, i) => ({
+        part,
+        id: instalments === 1 ? event.id : `${event.id}-${i + 1}`,
+      }));
+      yield* this.#idsFree(
+        event,
+        parts.map((p) => p.id),
+      );
+      const entries = parts.map(({ part, id }) =>
         this.ledger.append({
-          id: ids[i] ?? event.id,
+          id,
           account: account.id,
           kind,
           amount: sign * part,
@@ -442,7 +475,7 @@ export class Engine {
   ): Effect.Effect<Applied, EngineError> {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
-      const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
+      const amount = yield* eventAmount(event.amount, account.currency);
       if (this.authorizations.get(event.authId) !== undefined) {
         return yield* Effect.fail(
           new AuthorizationIdReused({ authId: event.authId, eventId: event.id }),
@@ -471,7 +504,7 @@ export class Engine {
   #settle(event: Extract<Event, { _tag: 'Settlement' }>): Effect.Effect<Applied, EngineError> {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
-      const amount = yield* Effect.fromResult(parse(event.amount, account.currency));
+      const amount = yield* eventAmount(event.amount, account.currency);
       yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
       yield* this.#idsFree(event, [event.id]);
       const entry = this.ledger.append({

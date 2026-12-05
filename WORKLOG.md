@@ -470,3 +470,15 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
 - **Section 3:** shorter cells. The wrong-account and reused-id rejections moved into the note under the table.
 - **Section 4:** related cuts merged into shared rows.
 - Re-rendered and checked: 3 pages, the last only partly filled.
+
+**09:33 — Event amounts must be positive and unsigned (review finding).** I asked two independent reviewers to audit the repo: one against the spec, one for coherence and code quality. The quality review found, and I reproduced, two input bugs:
+
+- **A zero amount crashed the run.** `Ledger.append` throws on zero, which is right for an internal bug but wrong for bad input. `instalments: 0` crashed in `split`. Worse, BHD 0.002 in 3 instalments wrote two parts before the third threw, leaving half an event in the ledger.
+- **Negative amounts were accepted.** "-100.00" was booked as a CREDIT of −100.00. A negative authorization was approved and _raised_ available. A negative settlement credited the account.
+
+The fix:
+
+- `eventAmount` rejects a signed amount ("event amounts are unsigned; the event type gives the direction") and a zero one, with the typed `InvalidAmount`.
+- `#post` rejects an `instalments` value that isn't a whole number from 1 up to the amount in minor units, so no part can be zero. All of this happens before anything is written.
+- Signed amounts remain only on ledger entries, which the engine writes itself.
+- Three tests: every event type refuses "-100.00", "+100.00", "0.00" and "0" and nothing moves; invalid instalment counts are refused; the BHD split is refused with nothing written. 101 tests, replay byte-identical.

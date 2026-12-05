@@ -856,3 +856,62 @@ describe('Engine: idempotency cut', () => {
       }),
   );
 });
+
+describe('Engine: event amounts must be positive and unsigned', () => {
+  const bad = ['-100.00', '+100.00', '0.00', '0'];
+
+  it.effect('credits, debits, authorizations and settlements refuse signed or zero amounts', () =>
+    Effect.gen(function* () {
+      for (const amount of bad) {
+        const engine = new Engine(config);
+        yield* engine.submit(credit('C0', 1, '500.00'));
+        yield* engine.submit(authorize('A0', 1, 'Auth-0', '100.00'));
+        for (const event of [
+          credit('C1', 1, amount),
+          debit('D1', 1, amount),
+          authorize('A1', 1, 'Auth-1', amount),
+          settle('S1', 1, 'Auth-0', amount),
+        ]) {
+          const error = yield* Effect.flip(engine.submit(event));
+          expect([event.id, amount, error._tag]).toEqual([event.id, amount, 'InvalidAmount']);
+        }
+        // Nothing moved: one credit, one hold, as before.
+        expect(engine.ledger.entries).toHaveLength(1);
+        expect(engine.available('ACC-001')).toBe(40_000);
+      }
+    }),
+  );
+
+  it.effect('instalments must be a whole number from 1 up to the amount in minor units', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      for (const instalments of [0, -1, 1.5]) {
+        const error = yield* Effect.flip(
+          engine.submit({ ...credit(`C${instalments}`, 1, '30.00'), instalments }),
+        );
+        expect(error._tag).toBe('InvalidAmount');
+      }
+      expect(engine.ledger.entries).toHaveLength(0);
+    }),
+  );
+
+  it.effect('a split that would leave a zero part is refused before any part is written', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      const error = yield* Effect.flip(
+        engine.submit({
+          _tag: 'Credit',
+          id: 'B1',
+          day: 1,
+          account: 'ACC-002',
+          currency: 'BHD',
+          amount: '0.002',
+          valueDay: 1,
+          instalments: 3,
+        }),
+      );
+      expect(error).toMatchObject({ _tag: 'InvalidAmount', text: '0.002' });
+      expect(engine.ledger.entries).toHaveLength(0); // not B1-1 and B1-2 with B1-3 missing
+    }),
+  );
+});
