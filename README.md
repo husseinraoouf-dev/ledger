@@ -34,9 +34,9 @@ Events
   E7   ACC-001  DEBIT AED 620.00, value Day 2  -> BOOKED
   E8   ACC-001  AUTHORIZATION Auth-B AED 90.00, value Day 5  -> DECLINED
 ACC-001 (AED)  closing ledger -230.00  holds 0.00  available -230.00
-  restated   Day 2 closing 250.00 -> -395.00
-  restated   Day 3 closing 650.00 -> 5.00
-  restated   Day 4 closing 465.00 -> -205.00
+  restated   Day 2 closing 250.00 -> -395.00 (before fees -370.00)
+  restated   Day 3 closing 650.00 -> 5.00 (before fees 30.00)
+  restated   Day 4 closing 465.00 -> -205.00 (before fees -155.00)
   fees       fee      25.00 value Day 2
              fee      25.00 value Day 4
              fee      25.00 value Day 5
@@ -54,7 +54,7 @@ Errors
 | `Events`                               | Each event processed that day and its outcome: `BOOKED`, `APPROVED`, `DECLINED`, `SETTLED`, `REVERSED` or `REJECTED`. `late` marks an event for a day that had already closed. It is booked on the current day and keeps its value date. `resend` marks an event id already processed: it gets its original outcome back and posts nothing. Split credits show their parts.                |
 | `closing ledger`                       | Sum of every entry known so far with value day ≤ this day, including fees and capitalized interest. Holds are not included.                                                                                                                                                                                                                                                                |
 | `holds` / `available`                  | Active authorization holds, and the closing ledger balance minus those holds.                                                                                                                                                                                                                                                                                                              |
-| `restated`                             | A past day whose closing balance changed since it was last printed, shown as before → after.                                                                                                                                                                                                                                                                                               |
+| `restated`                             | A past day whose closing balance changed since it was last printed, shown as before → after. When fees are part of the new figure, `before fees` gives it without them: Day 2's −370.00 on Day 5 is criterion 1's number.                                                                                                                                                                  |
 | `fees`                                 | Fee entries booked at this day's close, each with the value day it is charged to. `refunded` is a fee reversal. The value day of a fee is the day that was negative, so a fee booked on Day 5 can say `value Day 2`.                                                                                                                                                                       |
 | `interest`                             | `accrual Day N` is this day's interest. `adjust Day N` corrects an earlier day's interest after its balance was restated. On Day 6, `capitalized interest` is the single credit of all of it into the ledger.                                                                                                                                                                              |
 | `Authorizations`                       | The state of every authorization seen so far: APPROVED with its hold, DECLINED with the numbers behind it, SETTLED with what was released, or EXPIRED (never settled within 7 days, hold released). A settlement after expiry shows as a flagged late presentment.                                                                                                                         |

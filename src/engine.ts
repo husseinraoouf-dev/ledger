@@ -143,6 +143,8 @@ export interface Restatement {
   /** Closing balance we reported for this day at an earlier close. */
   readonly before: Minor;
   readonly after: Minor;
+  /** The new closing without any overdraft fees (net of refunds) up to that day. */
+  readonly beforeFees: Minor;
 }
 
 export interface AccountDayReport {
@@ -866,10 +868,16 @@ export class Engine {
       this.#reported.set(account, reported);
     }
     const restated: Restatement[] = [];
+    // Net fees on days before `from` (running total), to show each day before fees.
+    let fees = 0;
+    for (let d = FIRST_DAY; d < from; d++) fees += this.ledger.netFees(account, d);
     for (let d = from; d <= today; d++) {
+      fees += this.ledger.netFees(account, d);
       const after = this.ledger.balance(account, { valueDay: d });
       const before = reported.get(d);
-      if (before !== undefined && before !== after) restated.push({ valueDay: d, before, after });
+      if (before !== undefined && before !== after) {
+        restated.push({ valueDay: d, before, after, beforeFees: after - fees });
+      }
       reported.set(d, after);
     }
     return restated;

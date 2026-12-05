@@ -110,7 +110,7 @@ function describeAccount(a: AccountDayReport): string[] {
   ];
   for (const r of a.restated) {
     lines.push(
-      `  restated   Day ${r.valueDay} closing ${format(r.before, c)} -> ${format(r.after, c)}`,
+      `  restated   Day ${r.valueDay} closing ${format(r.before, c)} -> ${format(r.after, c)}${r.beforeFees === r.after ? '' : ` (before fees ${format(r.beforeFees, c)})`}`,
     );
   }
   lines.push(

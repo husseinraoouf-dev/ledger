@@ -606,9 +606,9 @@ describe('Engine: restatements', () => {
       const engine = new Engine(config);
       for (const e of throughE8) yield* Effect.result(engine.submit(e));
       expect(engine.closeDay().accounts[0]?.restated).toEqual([
-        { valueDay: 2, before: 25_000, after: -39_500 }, // -370.00 - 25.00 fee
-        { valueDay: 3, before: 65_000, after: 500 },
-        { valueDay: 4, before: 46_500, after: -20_500 }, // -180.00 - 25.00 fee
+        { valueDay: 2, before: 25_000, after: -39_500, beforeFees: -37_000 }, // criterion 1's -370.00
+        { valueDay: 3, before: 65_000, after: 500, beforeFees: 3_000 }, // Day 2's fee carried in
+        { valueDay: 4, before: 46_500, after: -20_500, beforeFees: -15_500 }, // two fees by Day 4
       ]);
     }),
   );
@@ -618,10 +618,10 @@ describe('Engine: restatements', () => {
       const engine = new Engine(config);
       yield* engine.run([...throughE8, reverse('E9', 6, 'E7', 2)]);
       expect(engine.reports.at(-1)?.accounts[0]?.restated).toEqual([
-        { valueDay: 2, before: -39_500, after: 25_000 },
-        { valueDay: 3, before: 500, after: 65_000 },
-        { valueDay: 4, before: -20_500, after: 46_500 },
-        { valueDay: 5, before: -23_000, after: 46_500 },
+        { valueDay: 2, before: -39_500, after: 25_000, beforeFees: 25_000 }, // fees refunded
+        { valueDay: 3, before: 500, after: 65_000, beforeFees: 65_000 },
+        { valueDay: 4, before: -20_500, after: 46_500, beforeFees: 46_500 },
+        { valueDay: 5, before: -23_000, after: 46_500, beforeFees: 46_500 },
       ]);
     }),
   );

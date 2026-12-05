@@ -577,3 +577,10 @@ The fix:
   - Three properties assumed every authorization was on ACC-001 and failed at once. They now read each event's own account and currency and compare holds per account.
   - The checkpoint property now covers both accounts.
   - Deep run: 5,000 streams per property, all pass. 109 tests.
+
+**10:02 — The replay shows criterion 1's −370.00.** The number existed only in tests: Day 5 printed Day 2 as `250.00 -> -395.00`, with the fee already in. Each restatement now also carries `beforeFees`, the new closing without any net overdraft fees up to that day. The report adds it in brackets when it differs:
+
+- Day 5 now shows `Day 2 … -395.00 (before fees -370.00)`, `Day 3 … 5.00 (before fees 30.00)` and `Day 4 … -205.00 (before fees -155.00)`.
+- Day 6 adds nothing, because the fees were refunded and the net is zero.
+
+These three lines are the only change in the replay. Snapshot updated; README's Day 5 excerpt and its `restated` row updated. The criterion 1 test now also checks the printed Day 5 report gives −370.00, and the restatement tests pin `beforeFees`. 109 tests.

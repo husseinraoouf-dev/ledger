@@ -69,9 +69,9 @@ Events
   E7   ACC-001  DEBIT AED 620.00, value Day 2  -> BOOKED
   E8   ACC-001  AUTHORIZATION Auth-B AED 90.00, value Day 5  -> DECLINED
 ACC-001 (AED)  closing ledger -230.00  holds 0.00  available -230.00
-  restated   Day 2 closing 250.00 -> -395.00
-  restated   Day 3 closing 650.00 -> 5.00
-  restated   Day 4 closing 465.00 -> -205.00
+  restated   Day 2 closing 250.00 -> -395.00 (before fees -370.00)
+  restated   Day 3 closing 650.00 -> 5.00 (before fees 30.00)
+  restated   Day 4 closing 465.00 -> -205.00 (before fees -155.00)
   fees       fee      25.00 value Day 2
              fee      25.00 value Day 4
              fee      25.00 value Day 5

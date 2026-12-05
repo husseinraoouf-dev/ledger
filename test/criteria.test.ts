@@ -23,6 +23,12 @@ describe('Acceptance criteria', () => {
       expect(engine.day).toBe(5);
       expect(engine.ledger.entries.some((e) => e.kind === 'FEE')).toBe(false);
       expect(engine.ledger.balance(ACC, { valueDay: 2 })).toBe(-37_000);
+      // The printed Day 5 report shows the same number, once its fees are booked.
+      const day5 = engine.closeDay();
+      expect(day5.accounts[0]?.restated.find((r) => r.valueDay === 2)).toMatchObject({
+        after: -39_500,
+        beforeFees: -37_000,
+      });
     }),
   );
 
