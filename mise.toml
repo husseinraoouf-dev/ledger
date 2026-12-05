@@ -2,3 +2,6 @@
 node = "26.14.0"
 pnpm = "12.26.0"
 nub = "0.11.3"
+# Only for building the architecture PDF (pnpm pdf): pandoc with typst as the PDF engine.
+pandoc = "3.14"
+typst = "0.15.1"

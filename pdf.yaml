@@ -1,0 +1,18 @@
+# pandoc defaults for the architecture PDF: pnpm pdf
+from: gfm
+to: pdf
+pdf-engine: typst
+input-files:
+  - ARCHITECTURE.md
+output-file: dist/ARCHITECTURE.pdf
+variables:
+  papersize: a4
+  fontsize: 10pt
+  margin:
+    x: 1.8cm
+    y: 1.6cm
+  # Let tables break across pages (pandoc wraps them in figures), and don't
+  # justify text inside table cells.
+  header-includes: |
+    #show figure: set block(breakable: true)
+    #show table.cell: set par(justify: false)

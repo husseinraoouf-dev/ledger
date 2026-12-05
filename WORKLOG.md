@@ -445,3 +445,18 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
   - Deep run: 5,000 streams per property, all pass. 98 tests.
 
 **08:55 — Docs for the idempotency cut.** NUMBERS: why 7 days, why half changes nothing, and that only 0 would refuse E10. AMBIGUITIES item 41: what is remembered (the hash, not the event), and why the too-old check comes before the resend check, which makes archiving below the cut safe.
+
+**09:09 — ARCHITECTURE.md and the PDF build.**
+
+- **Toolchain:** pandoc 3.14 and typst 0.15.1 pinned in `mise.toml`; typst is the PDF engine, so no LaTeX install. `pnpm pdf` builds `dist/ARCHITECTURE.pdf` from `pdf.yaml` (A4, 10 pt). `dist/` is git-ignored: the PDF is uploaded separately.
+- **The document** (about 1,800 words), four sections:
+  1. **Append-only at 100×:** measured before/after (220.7 s → 0.7 s at 30 days; more than 53 min → 1.5 s at 100×). What a new operation still reads, the one-cut-day / period-partition change, and what breaks next.
+  2. **Value dating in a UAE bank:** the CBUAE consumer-protection rules, VAT on fees, books and returns, fraud and AML, decisions made on a wrong balance. The built control (back-value limit with maker-checker, plus the exception report), including the Auth-A credit-exposure finding.
+  3. **Authorization lifecycle:** a table of every ending other than a matching settlement.
+  4. **Cuts:** a table of each risk deferred, plus the three deliberate differences the spec's rules require.
+- Re-ran `pnpm scale` first, so the doc quotes current numbers: 1.5 s at 100×, about 24 µs per event. That is slower than the 0.9 s before idempotency, because every event is now hashed.
+- Checked both regulatory claims before writing them:
+  - the CBUAE Consumer Protection Regulation (2020) and Standards (2021), from the official rulebook;
+  - 5% VAT on fee-based services, from secondary tax guides.
+  - Softened two lines that went beyond the sources.
+- **Layout:** rendered the pages to PNG through typst to inspect them, since no PDF viewer is installed. Fixed centred, justified table cells and tables jumping whole to the next page, which stranded their headings: left-aligned columns, breakable table figures, no justification in cells. 4 pages.

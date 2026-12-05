@@ -13,7 +13,8 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "check": "pnpm run fmt:check && pnpm run lint && pnpm run typecheck && pnpm run test",
-    "scale": "nub src/scale.ts"
+    "scale": "nub src/scale.ts",
+    "pdf": "mkdir -p dist && pandoc --defaults pdf.yaml"
   },
   "dependencies": {
     "effect": "4.2.0"
