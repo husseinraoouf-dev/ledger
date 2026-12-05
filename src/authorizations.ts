@@ -37,7 +37,7 @@ export type AuthRecord =
       /** Available balance the decision was based on, after the hold would apply. */
       readonly availableAfter: Minor;
       /** Ledger length when decided: entries with seq >= this were not known to the decision. */
-      readonly atLedgerSeq: number;
+      readonly decidedAtSeq: number;
     }
   | {
       readonly type: 'SETTLED';
@@ -93,6 +93,8 @@ export class AuthorizationBook {
   readonly #view = new Map<string, Authorization>();
   /** Sum of open holds per account. */
   readonly #holds = new Map<AccountId, Minor>();
+  /** Authorization ids per account, so per-account questions never scan other accounts. */
+  readonly #byAccount = new Map<AccountId, string[]>();
 
   get(authId: string): Authorization | undefined {
     return this.#view.get(authId);
@@ -100,6 +102,11 @@ export class AuthorizationBook {
 
   all(): ReadonlyArray<Authorization> {
     return [...this.#view.values()];
+  }
+
+  /** One account's authorizations, in the order they were decided. */
+  forAccount(account: AccountId): ReadonlyArray<Authorization> {
+    return (this.#byAccount.get(account) ?? []).flatMap((id) => this.#view.get(id) ?? []);
   }
 
   /** Sum of holds that are approved and not yet settled or expired. */
@@ -118,9 +125,12 @@ export class AuthorizationBook {
         status: r.approved ? 'APPROVED' : 'DECLINED',
         decidedDay: r.day,
         availableAfter: r.availableAfter,
-        decidedAtSeq: r.atLedgerSeq,
+        decidedAtSeq: r.decidedAtSeq,
       };
       if (r.approved) this.#holds.set(r.account, this.activeHolds(r.account) + r.amount);
+      const ids = this.#byAccount.get(r.account);
+      if (ids === undefined) this.#byAccount.set(r.account, [r.authId]);
+      else ids.push(r.authId);
     } else if (r.type === 'EXPIRED') {
       if (before === undefined) throw new Error(`expiry record for unknown ${r.authId}`);
       auth = { ...before, status: 'EXPIRED', expiredDay: r.day };

@@ -58,8 +58,16 @@ function stream(
   };
 }
 
-function time(accounts: number, perDay: number, days: number): void {
-  const { config, events } = stream(accounts, perDay, days);
+function time(accounts: number, perDay: number, days: number, controls = false): void {
+  const { config: base, events } = stream(accounts, perDay, days);
+  const config: EngineConfig = controls
+    ? {
+        ...base,
+        backValueControl: { backValueDays: 0, beyondLimit: 'override' },
+        holdExpiryDays: 7,
+        idempotencyRetentionDays: 7,
+      }
+    : base;
   const engine = new Engine(config);
   const start = performance.now();
   Effect.runSync(engine.run(events));
@@ -80,3 +88,7 @@ process.stdout.write('Volume (events), 6-day window:\n');
 for (const accounts of quick ? [10, 100] : [10, 100, 1_000]) time(accounts, 10, 6);
 process.stdout.write('Window length, 100 accounts x 10 events a day:\n');
 for (const days of quick ? [6, 30] : [6, 30, 90]) time(100, 10, days);
+// The replay's controls on: back-value limit 0 (override, with the report),
+// 7-day hold expiry, 7-day idempotency cut.
+process.stdout.write('With the replay configuration (control report, expiry, idempotency cut):\n');
+time(quick ? 100 : 1_000, 10, 6, true);

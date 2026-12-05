@@ -6,6 +6,7 @@ import { Effect, Result, Schema } from 'effect';
 import { Engine } from '../src/engine.ts';
 import type { Entry } from '../src/ledger.ts';
 import { divRoundHalfUp, parse } from '../src/money.ts';
+import { config as replayConfig } from '../src/stream.ts';
 import { ACC, config, steps, toEvents } from './support/streams.ts';
 
 const FEE = 2_500;
@@ -270,6 +271,35 @@ describe('Engine: idempotency cut property', () => {
           expect(refused).toBe(tooOld);
           if (tooOld) expect(engine.ledger.entries.length).toBe(before);
         }
+      }),
+    runs,
+  );
+});
+
+describe("Engine: properties under the replay's own configuration", () => {
+  it.effect.prop(
+    'with the control, hold expiry and idempotency cut all on, fees, interest and resends still behave',
+    { s: steps() },
+    ({ s }) =>
+      Effect.gen(function* () {
+        const events = toEvents(s);
+        const once = new Engine(replayConfig);
+        yield* once.run(events);
+        // Fee rule: one net fee exactly on the days that closed negative without it.
+        for (const d of days) {
+          const net = once.ledger.netFees(ACC, d);
+          expect(net).toBe(once.ledger.closing(ACC, d) - net < 0 ? -FEE : 0);
+        }
+        // Every back-valued entry is on a control report, flagged (limit 0, override).
+        const flagged = once.reports.flatMap((r) => r.backValued.map((x) => x.event.id));
+        const backValued = once.ledger.entries
+          .filter((e) => e.valueDay < e.bookingDay && e.source !== 'day-close')
+          .map((e) => e.source);
+        expect(new Set(flagged)).toEqual(new Set(backValued));
+        // Resends change nothing.
+        const twice = new Engine(replayConfig);
+        yield* twice.run(events.flatMap((e) => [e, e]));
+        expect(state(twice)).toEqual(state(once));
       }),
     runs,
   );

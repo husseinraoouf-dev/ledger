@@ -517,3 +517,22 @@ The fix:
   - E10 was described as "booked Day 5"; it is listed for Day 5 but booked on Day 6.
   - The toolchain entry claimed `Schema` for events and `Data` for entries; it now says what was actually used.
   - The 100× entry pointed to "the 18:40 table", an old wrong time; it is the 15:48 table.
+
+**09:38 — Authorizations indexed by account, a property under the replay's own configuration, and code cleanups (review findings).**
+
+- **The control report scanned every account's authorizations** for each back-valued entry, against the "partition reads by account" rule in ARCHITECTURE §1. `AuthorizationBook` now indexes ids by account (`forAccount`), and the report reads only that account.
+  - Added a `pnpm scale` case with the replay's configuration: control on, 7-day expiry, 7-day cut. At 1,000 accounts × 6 days it takes 1.69 s, against 1.72 s without the controls (the reviewer measured 2.15 s before the index).
+- **New property:** random streams under the replay's own configuration, which no property had used before:
+  - the fee rule holds;
+  - every back-valued entry appears on a control report;
+  - resending every event changes nothing.
+  - Deep run: 5,000 streams per property, all pass.
+- **Cleanups:**
+  - `dailyInterest` became the private `#interestFor` (it shared a name with the config field);
+  - `atLedgerSeq` / `decidedAtSeq` unified as `decidedAtSeq`;
+  - submitting after the window has closed returns a typed `OutsideWindow` instead of throwing;
+  - error fields use `Day`, `Minor` and `AuthStatus` instead of plain `number` / `string`;
+  - the report's duplicated `currencyOf` (with a silent 'AED' fallback) is now one lookup that throws on an unknown account;
+  - the final view uses `ledger.netFees` instead of re-summing fee entries;
+  - two index inserts that copied the whole array now push in place.
+- 103 tests; replay byte-identical.

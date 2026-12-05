@@ -290,7 +290,10 @@ export class Engine {
         return yield* this.#reject(event, new OutsideWindow({ eventId: event.id, day: event.day }));
       }
       while (!this.#closed && this.#day < event.day) this.closeDay();
-      if (this.#closed) throw new Error('window already closed');
+      if (this.#closed) {
+        // Every day of the window has closed: there is no day left to book it on.
+        return yield* this.#reject(event, new OutsideWindow({ eventId: event.id, day: event.day }));
+      }
       const late = event.day < this.#day;
       const applied = yield* Effect.result(this.#apply(event));
       if (Result.isFailure(applied)) return yield* this.#reject(event, applied.failure, late);
@@ -491,12 +494,14 @@ export class Engine {
         day: this.#day,
         approved,
         availableAfter: after,
-        atLedgerSeq: this.ledger.entries.length,
+        decidedAtSeq: this.ledger.entries.length,
       });
       const expiry = this.#config.holdExpiryDays;
       if (approved && expiry !== undefined) {
         const on = this.#day + expiry;
-        this.#expiringOn.set(on, [...(this.#expiringOn.get(on) ?? []), event.authId]);
+        const due = this.#expiringOn.get(on);
+        if (due === undefined) this.#expiringOn.set(on, [event.authId]);
+        else due.push(event.authId);
       }
       return { event, status: approved ? 'APPROVED' : 'DECLINED', entries: [] } satisfies Applied;
     });
@@ -585,13 +590,8 @@ export class Engine {
     if (first.valueDay >= first.bookingDay) return;
     const amount = outcome.entries.reduce((sum, e) => sum + e.amount, 0);
     const decisions = this.authorizations
-      .all()
-      .filter(
-        (a) =>
-          a.account === first.account &&
-          a.decidedAtSeq <= first.seq &&
-          a.decidedDay >= first.valueDay,
-      )
+      .forAccount(first.account)
+      .filter((a) => a.decidedAtSeq <= first.seq && a.decidedDay >= first.valueDay)
       .map((a) => ({
         authId: a.authId,
         decidedDay: a.decidedDay,
@@ -734,7 +734,7 @@ export class Engine {
   }
 
   /** Interest owed for one value day on its current (restated) closing balance. Positive balances only. */
-  dailyInterest(account: AccountId, valueDay: Day): Minor {
+  #interestFor(account: AccountId, valueDay: Day): Minor {
     const closing = this.ledger.balance(account, { valueDay });
     if (closing <= 0) return 0;
     const { numerator, denominator } = this.#config.dailyInterest;
@@ -766,7 +766,7 @@ export class Engine {
     };
     // Past days first: a back-valued entry may have changed what they earned.
     for (let d = from; d < today; d++) {
-      const delta = this.dailyInterest(account.id, d) - this.#interestRecordedFor(account.id, d);
+      const delta = this.#interestFor(account.id, d) - this.#interestRecordedFor(account.id, d);
       if (delta !== 0) {
         record({
           account: account.id,
@@ -783,7 +783,7 @@ export class Engine {
       kind: 'ACCRUAL',
       forDay: today,
       bookingDay: today,
-      amount: this.dailyInterest(account.id, today),
+      amount: this.#interestFor(account.id, today),
     });
     return recorded;
   }
@@ -794,7 +794,7 @@ export class Engine {
     // daily accruals. Adjustments make this hold by construction, so there is
     // never a remainder to discard. If it ever fails, that is a bug: stop.
     let expected = 0;
-    for (let d = FIRST_DAY; d <= today; d++) expected += this.dailyInterest(account.id, d);
+    for (let d = FIRST_DAY; d <= today; d++) expected += this.#interestFor(account.id, d);
     if (total !== expected) {
       throw new Error(`interest journal ${total} != daily accruals ${expected} for ${account.id}`);
     }

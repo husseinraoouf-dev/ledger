@@ -4,8 +4,9 @@
 // here: they throw and become defects.
 
 import { Data } from 'effect';
-import type { AccountId } from './ledger.ts';
-import type { Currency } from './money.ts';
+import type { AuthStatus } from './authorizations.ts';
+import type { AccountId, Day } from './ledger.ts';
+import type { Currency, Minor } from './money.ts';
 
 export class UnknownAccount extends Data.TaggedError('UnknownAccount')<{
   readonly account: AccountId;
@@ -25,7 +26,7 @@ export class UnknownAuthorization extends Data.TaggedError('UnknownAuthorization
 /** A settlement names an authorization that was declined or already settled. */
 export class AuthorizationNotOpen extends Data.TaggedError('AuthorizationNotOpen')<{
   readonly authId: string;
-  readonly status: string;
+  readonly status: AuthStatus;
 }> {}
 
 /** A settlement names an authorization that belongs to another account. */
@@ -38,8 +39,8 @@ export class AuthorizationAccountMismatch extends Data.TaggedError('Authorizatio
 /** A settlement for more than was held. Out of scope (see AMBIGUITIES.md), so refused. */
 export class SettlementExceedsHold extends Data.TaggedError('SettlementExceedsHold')<{
   readonly authId: string;
-  readonly held: number;
-  readonly settled: number;
+  readonly held: Minor;
+  readonly settled: Minor;
 }> {}
 
 /** A reversal names an entry that does not exist, or one that can't be reversed. */
@@ -60,7 +61,7 @@ export class AlreadyReversed extends Data.TaggedError('AlreadyReversed')<{
  */
 export class DuplicateEventId extends Data.TaggedError('DuplicateEventId')<{
   readonly eventId: string;
-  readonly firstDay: number;
+  readonly firstDay: Day;
 }> {}
 
 /**
@@ -70,8 +71,8 @@ export class DuplicateEventId extends Data.TaggedError('DuplicateEventId')<{
  */
 export class EventTooOld extends Data.TaggedError('EventTooOld')<{
   readonly eventId: string;
-  readonly day: number;
-  readonly cutDay: number;
+  readonly day: Day;
+  readonly cutDay: Day;
 }> {}
 
 /** An authorization id that was already decided, sent again under a new event id. */
@@ -83,22 +84,22 @@ export class AuthorizationIdReused extends Data.TaggedError('AuthorizationIdReus
 /** Value-dated further back than the back-value limit allows, without a second approval. */
 export class BackValueBeyondLimit extends Data.TaggedError('BackValueBeyondLimit')<{
   readonly eventId: string;
-  readonly valueDay: number;
-  readonly bookingDay: number;
+  readonly valueDay: Day;
+  readonly bookingDay: Day;
   readonly backValueDays: number;
 }> {}
 
 /** An event value-dated after the day it is booked. Forward-dated entries are out of scope. */
 export class ValueDateInFuture extends Data.TaggedError('ValueDateInFuture')<{
   readonly eventId: string;
-  readonly valueDay: number;
-  readonly bookingDay: number;
+  readonly valueDay: Day;
+  readonly bookingDay: Day;
 }> {}
 
 /** An event dated outside the Day 1 .. Day 6 window. */
 export class OutsideWindow extends Data.TaggedError('OutsideWindow')<{
   readonly eventId: string;
-  readonly day: number;
+  readonly day: Day;
 }> {}
 
 /**
@@ -109,7 +110,7 @@ export class OutsideWindow extends Data.TaggedError('OutsideWindow')<{
 export class OverdraftFeeNotConfigured extends Data.TaggedError('OverdraftFeeNotConfigured')<{
   readonly account: AccountId;
   readonly currency: Currency;
-  readonly valueDay: number;
+  readonly valueDay: Day;
 }> {}
 
 export type LedgerError =

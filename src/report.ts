@@ -6,6 +6,16 @@ import type { AccountDayReport, DayReport, Engine, EngineError, EventOutcome } f
 import type { Account, Day, Entry } from './ledger.ts';
 import { type Currency, format, type Minor } from './money.ts';
 
+/** Currency of each account id. An id the config doesn't know is a bug, so it throws. */
+function currencyLookup(accounts: ReadonlyArray<Account>): (id: string) => Currency {
+  const byId = new Map(accounts.map((a) => [a.id, a.currency]));
+  return (id) => {
+    const currency = byId.get(id);
+    if (currency === undefined) throw new Error(`unknown account ${id} in a report`);
+    return currency;
+  };
+}
+
 const money = (amount: Minor, currency: Currency): string =>
   `${currency} ${format(amount, currency)}`;
 
@@ -122,7 +132,7 @@ function describeAccount(a: AccountDayReport): string[] {
 
 function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>): string[] {
   if (report.backValued.length === 0) return ['  none'];
-  const currencyOf = (id: string): Currency => accounts.find((a) => a.id === id)?.currency ?? 'AED';
+  const currencyOf = currencyLookup(accounts);
   const lines: string[] = [];
   for (const x of report.backValued) {
     const c = currencyOf(x.account);
@@ -161,7 +171,7 @@ function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>)
 }
 
 export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): string {
-  const currencyOf = (id: string): Currency => accounts.find((a) => a.id === id)?.currency ?? 'AED';
+  const currencyOf = currencyLookup(accounts);
   const lines = [`=== Day ${report.day} ===`, 'Events'];
   lines.push(
     ...(report.events.length === 0
@@ -211,12 +221,9 @@ export function formatFinal(
     const c = account.currency;
     lines.push(`${account.id} (${c})`);
     lines.push('  day   closing      net fees    interest');
-    const entries = engine.ledger.forAccount(account.id);
     for (let d = 1; d <= lastDay; d++) {
       const closing = engine.ledger.balance(account.id, { valueDay: d });
-      const fees = entries
-        .filter((e) => (e.kind === 'FEE' || e.kind === 'FEE_REVERSAL') && e.valueDay === d)
-        .reduce((sum, e) => sum + e.amount, 0);
+      const fees = engine.ledger.netFees(account.id, d);
       const interest = engine.interest
         .filter((r) => r.account === account.id && r.forDay === d)
         .reduce((sum, r) => sum + r.amount, 0);
