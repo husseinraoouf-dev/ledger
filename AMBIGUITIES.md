@@ -324,5 +324,6 @@ The spec's stream has unique ids, and the rules don't say what a repeated one me
   - "The same event" means identical content (compared on a canonical form).
   - A resend of a rejected event gets the same rejection, not a second attempt and not a second error. The first answer stands.
   - Two related clashes are rejected with typed errors instead of crashing: an authorization id reused under a new event id (`AuthorizationIdReused`), and an event id equal to an existing entry id, such as an instalment's `C1-2`.
-- **In production** the remembered ids would live in a store with a retention period. The in-memory map here grows with every event, which is one more piece of unbounded state for the architecture doc.
+- **What is remembered:** a SHA-256 of the event's canonical form, the outcome status, any error and the day. Not the event itself; the hash is enough to tell a resend from a conflict.
+- **The cut.** Every incoming event checks this map, so unlike ledger entries it can't just be left to grow. Ids are remembered for `idempotencyRetentionDays` (7 here). An event dated before the cut is refused as too old (`EventTooOld`), and that check comes _before_ the resend check. So the answer is the same whether an old id is still remembered or has been archived, which is what makes archiving below the cut safe. A database version would archive or drop key partitions older than the cut; this in-memory engine applies the rule but drops nothing.
 - **In this stream** every id is unique, so nothing changes.

@@ -443,3 +443,5 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
 - **Tests:** two unit tests (refused before the cut and accepted at it; a resend before the cut is too old), and one property on random streams with retention 0–2: an event is refused as too old exactly when it is dated before the cut, and then posts nothing.
   - Mutation check (cut removed): 3 tests fail.
   - Deep run: 5,000 streams per property, all pass. 98 tests.
+
+**08:55 — Docs for the idempotency cut.** NUMBERS: why 7 days, why half changes nothing, and that only 0 would refuse E10. AMBIGUITIES item 41: what is remembered (the hash, not the event), and why the too-old check comes before the resend check, which makes archiving below the cut safe.

@@ -91,6 +91,15 @@ Modelled on Oracle FLEXCUBE's "Back Value Days" branch parameter: how many calen
 - **Only an expiry under 2 days changes the output.** With 1 day, Auth-A expires at Day 3's close, so Day 3 shows 650.00 available instead of 450.00. Its Day 4 settlement is then a flagged late presentment. The ledger is unchanged, because the settlement still posts 185.00.
 - **That is the real risk of an expiry that is too short:** the customer is shown, and can spend, money already promised to a merchant. Too long has the opposite cost: money held for a transaction that will never come.
 
+### Idempotency retention: 7 days → `idempotencyRetentionDays: 7` (`src/stream.ts`)
+
+How long event ids are remembered to recognise resends. Events dated before `today − 7` (the idempotency cut) are refused as too old (`EventTooOld`). That is what would let a database archive ids before the cut without a late resend ever being processed twice.
+
+- **Why 7:** long enough to cover any realistic redelivery delay (a network retry, a resent file). It is the same order as the hold expiry, so a late presentment of a still-valid authorization is never refused as too old.
+- **Why not half (3)?** No difference in this stream, and none at 1 either. The latest event in the stream is E10, listed for Day 5 and processed on Day 6: one day late.
+- **Only 0 changes the output:** E10 would be refused as too old, and ACC-002 would end at 0.000 instead of 10.008.
+- **The trade-off:** too short refuses genuine late messages; too long keeps more ids in the hot set that every incoming event has to check.
+
 ### No opening-balance entries
 
 Both accounts open at 0.00 / 0.000, so there is nothing to post. A non-zero opening balance would be an ordinary CREDIT or DEBIT value-dated Day 1.
