@@ -44,7 +44,7 @@ import {
   UnknownAccount,
   ValueDateInFuture,
 } from './errors.ts';
-import type { Approval, Event } from './events.ts';
+import { type Approval, APPROVAL_REASONS, type Event } from './events.ts';
 import { type Account, type AccountId, type Day, type Entry, FIRST_DAY, Ledger } from './ledger.ts';
 import {
   type Currency,
@@ -483,6 +483,18 @@ export class Engine {
         eventId: event.id,
         reason: 'an authorization posts no entry, so an approval means nothing on it',
       });
+    }
+    // An approval must name its checker and a known reason, or it vouches for nothing.
+    if (event.approval !== undefined) {
+      if (event.approval.approvedBy.trim() === '') {
+        return new MalformedEvent({ eventId: event.id, reason: 'the approval names no approver' });
+      }
+      if (!(APPROVAL_REASONS as ReadonlyArray<string>).includes(event.approval.reason)) {
+        return new MalformedEvent({
+          eventId: event.id,
+          reason: `"${event.approval.reason}" is not an approval reason`,
+        });
+      }
     }
     return undefined;
   }

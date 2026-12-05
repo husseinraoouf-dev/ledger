@@ -1171,3 +1171,28 @@ describe('Engine: odd ids and misplaced approvals', () => {
     }),
   );
 });
+
+describe('Engine: an approval must vouch for something', () => {
+  it.effect('a blank approver or an unknown reason is refused, even under the error mode', () =>
+    Effect.gen(function* () {
+      const engine = new Engine({
+        ...config,
+        backValueControl: { backValueDays: 0, beyondLimit: 'error' },
+      });
+      yield* engine.submit(credit('C1', 1, '100.00'));
+      for (const approval of [
+        { approvedBy: '', reason: 'BANK_ERROR' },
+        { approvedBy: '   ', reason: 'BANK_ERROR' },
+        { approvedBy: 'ops-checker-7', reason: 'NOPE' },
+      ]) {
+        // Built from untyped JSON, as a malformed message from outside would be.
+        const event: Event = JSON.parse(
+          JSON.stringify({ ...debit('D1', 3, '10.00', 1), approval }),
+        );
+        const error = yield* Effect.flip(engine.submit(event));
+        expect(error._tag).toBe('MalformedEvent');
+      }
+      expect(engine.ledger.find('D1')).toBeUndefined();
+    }),
+  );
+});

@@ -662,3 +662,5 @@ The report's fallbacks are gone. My first splice left a fragment of the old inte
 - **Sign policy in one place:** `parse` stays a general signed money parser, and its doc now says that event amounts' unsigned rule lives in the engine's `eventAmount`.
 - **Criterion 8's test was true by construction:** it compared the credit with the journal the engine sums. It now recomputes each day's rounded interest on the final balances itself, and compares the credit with that.
 - Three new tests. 119 tests, replay byte-identical.
+
+**10:36 — An approval must name its checker and a known reason (fourth review round).** I ran the reviewers a fourth time. The quality review found that the maker-checker control accepted `approvedBy: ''` and a made-up reason code, so an empty string got past the very control ARCHITECTURE §2 presents. `#malformed` now refuses a blank approver and any reason outside `APPROVAL_REASONS` (now a runtime list in `events.ts`, with the type derived from it) as `MalformedEvent`. The test builds the bad events from untyped JSON, as a malformed message from outside would arrive. 120 tests.

@@ -6,11 +6,13 @@ import type { AccountId, Day } from './ledger.ts';
 import type { Currency } from './money.ts';
 
 /** Why a back-valued entry was allowed. Carried with the second approver's id. */
-export type ApprovalReason =
-  | 'BANK_ERROR'
-  | 'CUSTOMER_DISPUTE'
-  | 'LATE_PRESENTMENT'
-  | 'OPERATIONAL_CORRECTION';
+export const APPROVAL_REASONS = [
+  'BANK_ERROR',
+  'CUSTOMER_DISPUTE',
+  'LATE_PRESENTMENT',
+  'OPERATIONAL_CORRECTION',
+] as const;
+export type ApprovalReason = (typeof APPROVAL_REASONS)[number];
 
 /** The checker's sign-off on a back-valued entry (maker-checker). */
 export interface Approval {
