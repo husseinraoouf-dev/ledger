@@ -670,3 +670,10 @@ The report's fallbacks are gone. My first splice left a fragment of the old inte
 - Removed the condition and the `decidedAtSeq` field it needed (on the record, the view and the tests).
 - Kept the reviewer's case as a test of the timing it relies on: an authorization decided later the same day, knowing the entry, is not on the entry's report.
 - AMBIGUITIES #39 now explains "before it was known" by when the report is built, not by ledger position. 121 tests, replay byte-identical.
+
+**10:38 — Resends compared on meaning, instalments capped, config frozen (review findings).**
+
+- **Resends:** the same credit resent with `instalments: 1`, or with a key set to `undefined`, hashed differently and was rejected as a conflicting duplicate. The canonical form now drops undefined keys and treats one instalment as none.
+- **Instalments:** there was no upper limit; one credit with 200,000 instalments wrote 200,000 entries. More than 12 (`MAX_INSTALMENTS`, a year of monthly parts) is now refused with `InvalidAmount`.
+- **Config:** the engine kept the caller's config object, so pushing an account onto it later made that account appear in day reports while its events were refused. The engine now keeps a frozen copy.
+- Three tests. 124 tests, replay byte-identical.

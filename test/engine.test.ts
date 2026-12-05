@@ -1211,3 +1211,40 @@ describe('Engine: an approval must vouch for something', () => {
     }),
   );
 });
+
+describe('Engine: resends, instalment limits and a frozen config', () => {
+  it.effect('"instalments: 1", or a key set to undefined, is the same event when resent', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      yield* engine.submit(credit('C1', 1, '10.00'));
+      const one = yield* engine.submit({ ...credit('C1', 1, '10.00'), instalments: 1 });
+      expect(one.duplicateOf).toBe(1);
+      // An untyped sender can set the key to undefined; typed code can't write that.
+      const withUndefined = credit('C1', 1, '10.00');
+      Object.defineProperty(withUndefined, 'instalments', { value: undefined, enumerable: true });
+      const undef = yield* engine.submit(withUndefined);
+      expect(undef.duplicateOf).toBe(1);
+    }),
+  );
+
+  it.effect('more than 12 instalments is refused', () =>
+    Effect.gen(function* () {
+      const engine = new Engine(config);
+      const error = yield* Effect.flip(
+        engine.submit({ ...credit('C1', 1, '2000.00'), instalments: 200_000 }),
+      );
+      expect(error).toMatchObject({ _tag: 'InvalidAmount', reason: 'more than 12 instalments' });
+      yield* engine.submit({ ...credit('C2', 1, '12.00'), instalments: 12 });
+      expect(engine.ledger.entries).toHaveLength(12);
+    }),
+  );
+
+  it("changing the caller's config after construction changes nothing in the engine", () => {
+    const accounts = [...config.accounts];
+    const mine: EngineConfig = { ...config, accounts };
+    const engine = new Engine(mine);
+    accounts.push({ id: 'ACC-003', currency: 'AED' });
+    expect(engine.config.accounts.map((a) => a.id)).toEqual(['ACC-001', 'ACC-002']);
+    expect(Object.isFrozen(engine.config)).toBe(true);
+  });
+});

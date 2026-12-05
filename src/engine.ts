@@ -193,7 +193,10 @@ function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value !== null && typeof value === 'object') {
     // Plain code-unit order, not localeCompare: the hash must not depend on locale.
-    const entries = Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    // A key set to undefined is the same as a missing key.
+    const entries = Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
   }
   return JSON.stringify(value);
@@ -234,7 +237,12 @@ function eventAmount(text: string, currency: Currency): Effect.Effect<Minor, Inv
 
 /** SHA-256 of an event's canonical form: what the idempotency map keeps instead of the event. */
 function contentHash(event: Event): string {
-  return createHash('sha256').update(canonical(event)).digest('hex');
+  // "1 instalment" and "no instalments" are the same credit, so they hash alike.
+  const normal =
+    event._tag === 'Credit' && event.instalments === 1
+      ? { ...event, instalments: undefined }
+      : event;
+  return createHash('sha256').update(canonical(normal)).digest('hex');
 }
 
 /**
@@ -283,6 +291,25 @@ export type AuthorizationView = Pick<
   AuthorizationBook,
   'log' | 'get' | 'all' | 'forAccount' | 'activeHolds'
 >;
+
+/**
+ * Most instalments one credit may be split into: 12, a year of monthly parts.
+ * A sanity bound, not a business rule; above it, a single event could write
+ * an unbounded number of entries (200,000 instalments wrote 200,000).
+ */
+const MAX_INSTALMENTS = 12;
+
+function freezeConfig(config: EngineConfig): EngineConfig {
+  return Object.freeze({
+    ...config,
+    accounts: Object.freeze(config.accounts.map((a) => Object.freeze({ ...a }))),
+    overdraftFee: Object.freeze({ ...config.overdraftFee }),
+    dailyInterest: Object.freeze({ ...config.dailyInterest }),
+    ...(config.backValueControl === undefined
+      ? {}
+      : { backValueControl: Object.freeze({ ...config.backValueControl }) }),
+  });
+}
 
 /** Rejections that don't spend the event id (see #reject). */
 const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
@@ -360,8 +387,9 @@ export class Engine {
 
   constructor(config: EngineConfig) {
     validateConfig(config);
-    this.#config = config;
-    this.#accounts = new Map(config.accounts.map((a) => [a.id, a]));
+    // A frozen copy: changing the caller's object later can't change this engine.
+    this.#config = freezeConfig(config);
+    this.#accounts = new Map(this.#config.accounts.map((a) => [a.id, a]));
   }
 
   get day(): Day {
@@ -623,6 +651,15 @@ export class Engine {
             text: event.amount,
             currency: account.currency,
             reason: `can't be split into ${instalments} instalments of at least one minor unit`,
+          }),
+        );
+      }
+      if (instalments > MAX_INSTALMENTS) {
+        return yield* Effect.fail(
+          new InvalidAmount({
+            text: event.amount,
+            currency: account.currency,
+            reason: `more than ${MAX_INSTALMENTS} instalments`,
           }),
         );
       }
