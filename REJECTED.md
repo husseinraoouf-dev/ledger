@@ -44,6 +44,8 @@ Auth-A was approved on Day 2 and is still open on Day 4, on the same account, an
 
 Rejecting Auth-Z's settlement is right for this model: there is no authorization to settle against, and nothing is posted. In a real card programme a settlement can arrive without an authorization (an offline or force-posted transaction), and the issuer may still owe the network. The production behaviour would be to post it to a suspense account and investigate, not to drop it. This model has no suspense account, so it rejects. See [AMBIGUITIES.md](AMBIGUITIES.md) item 23.
 
+This is not inconsistent with posting a _late presentment_ after a hold expires (item 40). A late presentment settles an authorization the bank approved and recorded, so the money has an owner on our books and a decision behind it. Auth-Z has neither, and with no suspense account there is nowhere honest to post it.
+
 ### 5. Accepted, but vacuous here
 
 The rule is right, and the tests show it with Auth-A: a 200.00 hold leaves the ledger at 250.00 and cuts available to 50.00.

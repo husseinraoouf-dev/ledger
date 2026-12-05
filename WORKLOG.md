@@ -584,3 +584,11 @@ The fix:
 - Day 6 adds nothing, because the fees were refunded and the net is zero.
 
 These three lines are the only change in the replay. Snapshot updated; README's Day 5 excerpt and its `restated` row updated. The criterion 1 test now also checks the printed Day 5 report gives −370.00, and the restatement tests pin `beforeFees`. 109 tests.
+
+**10:03 — Docs from the second review round.**
+
+- **ARCHITECTURE:** benchmark figures are ranges, with what they were measured on (single-threaded, Node 26, a 16-vCPU VM where runs vary by about 20%). "100×" is defined as 1,000 accounts against the 10-account base. Today's runs: 100× in 1.5–2.0 s, 30 days in 0.7–1.1 s, 25–35 µs per event. The earlier single figures (1.7 s, 27 µs) were inside that spread but read as more precise than they are. Still 3 pages.
+- **AMBIGUITIES #19** said an authorization's value date "is ignored", but a future one is refused. It now says what holds: it must be a whole day in the window and not after the event's day; beyond that it plays no part in the decision.
+- **REJECTED §4:** why rejecting Auth-Z isn't inconsistent with posting late presentments. A late presentment settles an authorization we approved and recorded; Auth-Z has none, and there's no suspense account to post it to.
+- **README:** the control report row lists every flag wording, including `NOT CHECKED (ignore)`; `pnpm scale --quick` is documented.
+- **WORKLOG:** the README entry on 2026-12-04 says 14:45, but its commit is at 14:46:24. The time was read from `date` while the entry was written, a minute before the commit. Left as written, since the header promises commit times and the difference is under two minutes; noted here.

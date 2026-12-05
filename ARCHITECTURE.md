@@ -1,6 +1,6 @@
 # Ledger core: architecture and trade-offs
 
-The core keeps two append-only logs: ledger entries and authorization records. Every entry has a booking day (when it was learned) and a value day (when it counts). Each account keeps a closing balance per value day, and every entry adds its amount from its value day forward. A back-valued entry therefore restates later days by a delta, the way core banking systems keep value-dated balances (Temenos T24's `ACCT.ACTIVITY`). Holds live in the authorization log, not the ledger. Fees and interest are worked out at each day's close, and corrections are always new entries. Numbers come from `pnpm scale`: synthetic accounts with 10 events a day, 5% of them back-valued.
+The core keeps two append-only logs: ledger entries and authorization records. Every entry has a booking day (when it was learned) and a value day (when it counts). Each account keeps a closing balance per value day, and every entry adds its amount from its value day forward. A back-valued entry therefore restates later days by a delta, the way core banking systems keep value-dated balances (Temenos T24's `ACCT.ACTIVITY`). Holds live in the authorization log, not the ledger. Fees and interest are worked out at each day's close, and corrections are always new entries. Numbers come from `pnpm scale`: synthetic accounts with 10 events a day, 5% of them back-valued, run single-threaded on Node 26 in a 16-vCPU virtual machine. Timings there vary by about 20% between runs, so they are given as ranges. "100×" is 1,000 accounts against the 10-account base case.
 
 ## 1. Append-only at 100× volume
 
@@ -8,10 +8,10 @@ The core keeps two append-only logs: ledger entries and authorization records. E
 
 **What broke first in the original version was not append-only either. It was reads that ignored account boundaries.** Every balance, interest and authorization lookup scanned _every account's_ records:
 
-| Load (events)                          | First version                 | Now   |
-| :------------------------------------- | :---------------------------- | :---- |
-| 100 accounts × 30 days (30,000)        | 220.7 s                       | 0.8 s |
-| 1,000 accounts × 6 days (60,000, 100×) | > 53 min (stopped unfinished) | 1.7 s |
+| Load (events)                          | First version                 | Now       |
+| :------------------------------------- | :---------------------------- | :-------- |
+| 100 accounts × 30 days (30,000)        | 220.7 s                       | 0.7–1.1 s |
+| 1,000 accounts × 6 days (60,000, 100×) | > 53 min (stopped unfinished) | 1.5–2.0 s |
 
 Three changes fixed it, each already standard in core banking systems:
 
@@ -19,7 +19,7 @@ Three changes fixed it, each already standard in core banking systems:
 - **Keep value-dated balances as deltas.**
 - **Re-check each close only from the earliest value day an event touched.** An untouched account costs one day per close, not its history.
 
-Run time is now linear: about 27 µs per event, at 6 days and at 90, with the control report on or off.
+Run time is now roughly linear: 25–35 µs per event, at 6 days and at 90, with the control report on or off.
 
 **Where state accumulates.** Everything is kept. What matters is which state a _new operation_ still has to read:
 

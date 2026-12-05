@@ -151,7 +151,7 @@ That gives 250.00 − 620.00 = −370.00. A test pins it (criterion 1).
 ### 19. An authorization's value_date
 
 E3 and E8 carry value dates, but a hold is not a ledger entry and moves no money, so it has no value date to apply.
-The value date is ignored for the decision; the hold is placed on the processing day.
+Like every event's, it must be a whole day in the window and not after the event's own day (otherwise `OutsideWindow` or `ValueDateInFuture`). Beyond that it plays no part: the decision uses the available balance at that moment, and the hold is placed on the processing day.
 
 ### 20. A declined authorization is not an error
 
