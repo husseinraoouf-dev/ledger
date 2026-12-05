@@ -462,3 +462,11 @@ Since 10× the events took ~47× the time before (65 ms → 3,083 ms), the stopp
 - **Layout:** rendered the pages to PNG through typst to inspect them, since no PDF viewer is installed. Fixed centred, justified table cells and tables jumping whole to the next page, which stranded their headings: left-aligned columns, breakable table figures, no justification in cells. 4 pages.
 
 **09:09 — README links ARCHITECTURE.md** and lists `pnpm scale` and `pnpm pdf`.
+
+**09:13 — Trimmed ARCHITECTURE.md from 4 pages to 3** (1,836 → about 1,320 words). Nothing removed in substance. Each section keeps its argument and its table.
+
+- **Section 1:** the before/after table is down to the two rows that make the point (30 days: 220.7 s → 0.7 s; 100×: more than 53 min → 1.5 s). The cut-day list became one sentence. The day-reports row is gone (output only, never read).
+- **Section 2:** customers and tax merged into one bullet.
+- **Section 3:** shorter cells. The wrong-account and reused-id rejections moved into the note under the table.
+- **Section 4:** related cuts merged into shared rows.
+- Re-rendered and checked: 3 pages, the last only partly filled.
