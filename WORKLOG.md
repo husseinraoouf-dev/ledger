@@ -490,3 +490,5 @@ The fix:
   - Checked that it bites: changing 466.03 to 466.04 in the snapshot makes it fail.
   - Regenerate after an intended change with `pnpm test -u`.
 - The `replay.ts` header now lists everything the replay prints. 102 tests, replay byte-identical.
+
+**09:34 — Criterion 6 test now asserts what it says (review finding).** It used `expect.arrayContaining(['DEBIT','REVERSAL','FEE','FEE','FEE'])`, which ignores how many times each kind appears, so a single fee would have passed. Its comment said fees net to zero, but nothing asserted that. Now it checks that net fees are 0 on Days 2–5, that E7 is still a DEBIT and E9 reverses it, and that there are exactly 3 FEE and 3 FEE_REVERSAL entries.

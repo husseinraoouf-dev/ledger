@@ -89,11 +89,15 @@ describe('Acceptance criteria', () => {
         [5, 46_500],
       ] as const) {
         expect(engine.ledger.balance(ACC, { valueDay: day })).toBe(closing);
+        expect(engine.ledger.netFees(ACC, day)).toBe(0);
       }
-      // What does not: append-only keeps E7, the three fees and their refunds on record...
-      expect(engine.ledger.entries.filter((e) => e.account === ACC).map((e) => e.kind)).toEqual(
-        expect.arrayContaining(['DEBIT', 'REVERSAL', 'FEE', 'FEE', 'FEE']),
-      );
+      // What does not: append-only keeps E7, its reversal, the three fees and their
+      // three refunds on record. Counted exactly, not just "contains".
+      const kinds = engine.ledger.forAccount(ACC).map((e) => e.kind);
+      const count = (kind: string) => kinds.filter((k) => k === kind).length;
+      expect(engine.ledger.find('E7')?.kind).toBe('DEBIT');
+      expect(engine.ledger.reversalOf('E7')?.id).toBe('E9');
+      expect([count('FEE'), count('FEE_REVERSAL')]).toEqual([3, 3]);
       // ...and Auth-B, declined because of E7, stays declined.
       expect(engine.authorizations.get('Auth-B')?.status).toBe('DECLINED');
     }),
