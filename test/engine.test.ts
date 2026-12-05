@@ -1111,3 +1111,22 @@ describe('Engine: very large amounts', () => {
     }),
   );
 });
+
+describe('Engine: configuration', () => {
+  it('refuses a configuration that would corrupt the books, before any event', () => {
+    const bad: ReadonlyArray<EngineConfig> = [
+      { ...config, accounts: [] },
+      { ...config, accounts: [config.accounts[0]!, config.accounts[0]!] }, // would close twice a day
+      { ...config, overdraftFee: { AED: -2_500 } }, // a "fee" booked as a credit
+      { ...config, overdraftFee: { AED: 12.5 } },
+      { ...config, dailyInterest: { numerator: 4, denominator: 0 } },
+      { ...config, dailyInterest: { numerator: 2, denominator: 1 } },
+      { ...config, lastDay: 0 },
+      { ...config, holdExpiryDays: -1 },
+      { ...config, idempotencyRetentionDays: 1.5 },
+      { ...config, backValueControl: { backValueDays: -1, beyondLimit: 'error' } },
+    ];
+    for (const c of bad) expect(() => new Engine(c)).toThrow(RangeError);
+    expect(() => new Engine(config)).not.toThrow();
+  });
+});

@@ -634,3 +634,13 @@ These three lines are the only change in the replay. Snapshot updated; README's 
 - All three now check both accounts. The fee property expects no fee on the BHD account (it has none configured).
 - My first version wrote that expectation as `-fee`, which is `-0` when the fee is zero, and `toEqual` treats `-0` and `+0` as different. That was a test bug; fixed.
 - Deep run: 3,000 streams per property, all pass. 115 tests.
+
+**10:22 — The engine refuses a bad configuration (review finding).** It never checked its config. A duplicate account id closed that account twice a day, doubling interest until the capitalization check crashed. A negative fee was booked as a credit. The constructor now throws a `RangeError` for:
+
+- no accounts, duplicate or empty account ids;
+- a fee that isn't a positive integer;
+- interest that isn't a fraction from 0 up to (not including) 1;
+- a last day before Day 1;
+- negative or fractional day settings.
+
+A bad config is a programming error, so it throws instead of becoming a typed business error. One test with ten bad configs. 116 tests.

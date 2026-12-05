@@ -236,6 +236,41 @@ function contentHash(event: Event): string {
   return createHash('sha256').update(canonical(event)).digest('hex');
 }
 
+/**
+ * A bad configuration is a programming error, not a business outcome: refuse
+ * it up front, before it can double-close an account or book a "fee" as a credit.
+ */
+function failConfig(what: string): never {
+  throw new RangeError(`invalid engine config: ${what}`);
+}
+
+const wholeAtLeast = (n: number, min: number): boolean => Number.isInteger(n) && n >= min;
+
+function validateConfig(config: EngineConfig): void {
+  const ids = config.accounts.map((a) => a.id);
+  if (ids.length === 0) failConfig('no accounts');
+  if (new Set(ids).size !== ids.length) failConfig('duplicate account ids');
+  if (ids.some((id) => id === '')) failConfig('empty account id');
+  for (const [currency, fee] of Object.entries(config.overdraftFee)) {
+    if (fee !== undefined && !wholeAtLeast(fee, 1))
+      failConfig(`${currency} fee must be a positive integer`);
+  }
+  const { numerator, denominator } = config.dailyInterest;
+  if (!wholeAtLeast(numerator, 0) || !wholeAtLeast(denominator, 1) || numerator >= denominator) {
+    failConfig('daily interest must be a fraction from 0 up to, not including, 1');
+  }
+  if (!wholeAtLeast(config.lastDay, FIRST_DAY))
+    failConfig('lastDay must be a whole day from Day 1');
+  for (const [name, value] of [
+    ['holdExpiryDays', config.holdExpiryDays],
+    ['idempotencyRetentionDays', config.idempotencyRetentionDays],
+    ['backValueControl.backValueDays', config.backValueControl?.backValueDays],
+  ] as const) {
+    if (value !== undefined && !wholeAtLeast(value, 0))
+      failConfig(`${name} must be a whole number of days`);
+  }
+}
+
 /** Rejections that don't spend the event id (see #reject). */
 const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
   'DuplicateEventId',
@@ -297,6 +332,7 @@ export class Engine {
   readonly #expiringOn = new Map<Day, string[]>();
 
   constructor(config: EngineConfig) {
+    validateConfig(config);
     this.#config = config;
     this.#accounts = new Map(config.accounts.map((a) => [a.id, a]));
   }
