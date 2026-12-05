@@ -1,12 +1,12 @@
 # WORKLOG
 
-Times are local (UTC+01:00). Each entry is written when the work happens, not reconstructed afterwards.
+Times are local (UTC+01:00). Each entry is committed together with the work it describes, and its time is that commit's time (see the correction at 16:40 on 2026-12-04). How the work was paced, and why some commits are seconds apart, is explained in the note dated 2026-12-05 at the end.
 
 ## 2026-12-03
 
 **~13:40–14:04 — Design discussion (no code).** Read the spec and replayed the event stream by hand before writing any code.
 
-- Identified the central issue: booking date vs. value date. E7 (booked Day 5, value Day 2), E9 (booked Day 6, value Day 2) and E10 (listed after E9 but booked Day 5) all arrive after the day they affect.
+- Identified the central issue: booking date vs. value date. E7 (booked Day 5, value Day 2), E9 (booked Day 6, value Day 2) and E10 (listed for Day 5 but after E9, so it arrives once Day 5 has closed) all arrive after the day they affect.
 - First pass over the acceptance criteria. Provisionally wrong: "E7 causes exactly one fee" (it causes fees on Days 2, 4 and 5); "after E9 everything returns to pre-E7 values" (append-only means fees stay unless explicitly reversed); "each BHD instalment is 3.334" (sums to 10.002); "interest remainder is discarded" (contradicts the exact-sum rule). Provisionally correct: Day 2 = −370.00 as of end of Day 5; Auth-A settlement accepted; Auth-Z settlement rejected. The Auth-B criterion is true but never applies, because Auth-B is declined.
 - Decisions:
   - **All amounts are integer minor units** (fils / BHD thousandths), never floats.
@@ -23,7 +23,7 @@ Times are local (UTC+01:00). Each entry is written when the work happens, not re
 
 **10:15 — New toolchain and skeleton.**
 
-- **Effect 4.2.0** as the standard library: typed errors for rejected/declined operations, `Schema` for the event stream, `Data` for value-equal entries. Arithmetic stays as plain functions.
+- **Effect 4.2.0** as the standard library: typed errors (`Data.TaggedError`) for rejected operations, `Result` for parsing, and Effect programs for the engine. Arithmetic stays as plain functions. (Planned here but not done: `Schema` for the event stream and `Data` for entries. Events stayed plain TypeScript types and entries are frozen objects. `Schema` ended up only in the currency type and the test generators.)
 - **mise** pins the toolchain in `mise.toml`: Node 26.14.0, pnpm 12.26.0, nub 0.11.3, so a fresh clone gets exactly these versions.
 - **pnpm** for dependencies, **nub** to run TypeScript directly (`pnpm replay`).
 - **oxlint** with **tsrs** as the type-aware backend (`--type-aware --type-check`), **oxfmt** for formatting, and `tsrs --noEmit` for whole-program type checks.
@@ -385,7 +385,7 @@ Doc changes:
 - **README:** control report row updated.
 - **REJECTED:** "a back-value horizon that moved value dates", with the 0.78 vs 1.03 cost and the sources that led to dropping it.
 
-**16:40 — The pre-optimization 100× run, stopped unfinished.** The baseline code (snapshot taken before the indexes commit) ran the 1,000-account, 6-day case (60,000 events) in the background. I stopped it after **53 minutes (3,186 s) without finishing**. So the baseline at 100× is "more than 53 minutes". After the indexes, checkpoints and touched-range close, the same case runs in under 1 second (895–1,045 ms). That fills the "(baseline still running)" cell in the 18:40 table.
+**16:40 — The pre-optimization 100× run, stopped unfinished.** The baseline code (snapshot taken before the indexes commit) ran the 1,000-account, 6-day case (60,000 events) in the background. I stopped it after **53 minutes (3,186 s) without finishing**. So the baseline at 100× is "more than 53 minutes". After the indexes, checkpoints and touched-range close, the same case runs in under 1 second (895–1,045 ms). That fills the "(baseline still running)" cell in the 15:48 table.
 
 | 1,000 accounts, 6 days (60,000 events) | Time                           |
 | -------------------------------------- | ------------------------------ |
@@ -506,3 +506,14 @@ The fix:
   - the tests list no longer claims `stream.test.ts` pins every printed number (the new snapshot test does).
 - **REJECTED.md:** criteria are now in order 1–8, with short entries for the accepted 1 and 3.
 - **Small fixes:** NUMBERS links AMBIGUITIES item 40; AMBIGUITIES item 24 no longer reads like a changelog ("Holds now expire").
+
+**09:36 — How this log was kept, and three corrections (review findings).** A reviewer reading the history flagged things a reader would ask about:
+
+- **Why some commits are seconds apart.** The engine code was written in larger chunks and then committed in stages right after. So the seven engine commits (10:27–10:32 on 2026-12-04) are 30–60 seconds apart, and each stage's WORKLOG entry was written as it was committed. The same is true of other bursts, for example the four docs between 14:46 and 14:50: each was drafted with AI assistance (the spec allows it) and committed when it was finished.
+- **No commits between 10:35 and 14:45 on 2026-12-04,** so no entries either.
+- **The restart on 2026-12-04** dropped the first attempt's two commits. It is recorded above (09:24) and in REJECTED.md.
+- **Header:** it used to say entries were never reconstructed afterwards. After the timestamp correction that read as a contradiction, so it now states what holds: every entry is committed with its work, at that commit's time.
+- **Three stale statements corrected in place:**
+  - E10 was described as "booked Day 5"; it is listed for Day 5 but booked on Day 6.
+  - The toolchain entry claimed `Schema` for events and `Data` for entries; it now says what was actually used.
+  - The 100× entry pointed to "the 18:40 table", an old wrong time; it is the 15:48 table.
