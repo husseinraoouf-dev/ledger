@@ -271,6 +271,18 @@ function validateConfig(config: EngineConfig): void {
   }
 }
 
+/** What callers may do with the engine's ledger: read it, never write it. */
+export type LedgerView = Pick<
+  Ledger,
+  'entries' | 'find' | 'reversalOf' | 'forAccount' | 'balance' | 'closing' | 'netFees'
+>;
+
+/** What callers may do with the engine's authorization book: read it. */
+export type AuthorizationView = Pick<
+  AuthorizationBook,
+  'log' | 'get' | 'all' | 'forAccount' | 'activeHolds'
+>;
+
 /** Rejections that don't spend the event id (see #reject). */
 const NOT_REMEMBERED: ReadonlySet<EngineError['_tag']> = new Set([
   'DuplicateEventId',
@@ -302,8 +314,18 @@ interface Processed {
 }
 
 export class Engine {
-  readonly ledger = new Ledger();
-  readonly authorizations = new AuthorizationBook();
+  readonly #ledger = new Ledger();
+  readonly #authorizations = new AuthorizationBook();
+
+  /** The ledger, read-only: only the engine appends. */
+  get ledger(): LedgerView {
+    return this.#ledger;
+  }
+
+  /** The authorization book, read-only: only the engine records decisions. */
+  get authorizations(): AuthorizationView {
+    return this.#authorizations;
+  }
   readonly #interest: InterestRecord[] = [];
   /** Interest recorded per account and value day: the journal, summed as it is written. */
   readonly #interestByDay = new Map<AccountId, Map<Day, Minor>>();
@@ -413,8 +435,8 @@ export class Engine {
   /** Balance available to spend right now: today's ledger balance minus active holds. */
   available(account: AccountId): Minor {
     return (
-      this.ledger.balance(account, { valueDay: this.#day }) -
-      this.authorizations.activeHolds(account)
+      this.#ledger.balance(account, { valueDay: this.#day }) -
+      this.#authorizations.activeHolds(account)
     );
   }
 
@@ -494,7 +516,7 @@ export class Engine {
 
   /** Fail if any of these entry ids is already in the ledger (e.g. an event named like an instalment). */
   #idsFree(event: Event, ids: ReadonlyArray<string>): Effect.Effect<void, DuplicateEventId> {
-    const taken = ids.map((id) => this.ledger.find(id)).find((e) => e !== undefined);
+    const taken = ids.map((id) => this.#ledger.find(id)).find((e) => e !== undefined);
     return taken === undefined
       ? Effect.void
       : Effect.fail(
@@ -581,7 +603,7 @@ export class Engine {
         parts.map((p) => p.id),
       );
       const entries = parts.map(({ part, id }) =>
-        this.ledger.append({
+        this.#ledger.append({
           id,
           account: account.id,
           kind,
@@ -602,20 +624,20 @@ export class Engine {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* eventAmount(event.amount, account.currency);
-      if (this.authorizations.get(event.authId) !== undefined) {
+      if (this.#authorizations.get(event.authId) !== undefined) {
         return yield* Effect.fail(
           new AuthorizationIdReused({ authId: event.authId, eventId: event.id }),
         );
       }
       const { approved, after } = decide(this.available(account.id), amount);
-      this.authorizations.recordDecision({
+      this.#authorizations.recordDecision({
         authId: event.authId,
         account: account.id,
         amount,
         day: this.#day,
         approved,
         availableAfter: after,
-        decidedAtSeq: this.ledger.entries.length,
+        decidedAtSeq: this.#ledger.entries.length,
       });
       const expiry = this.#config.holdExpiryDays;
       if (approved && expiry !== undefined) {
@@ -633,7 +655,7 @@ export class Engine {
     return Effect.gen({ self: this }, function* () {
       const account = yield* this.#account(event.account, event.currency);
       const amount = yield* eventAmount(event.amount, account.currency);
-      const auth = yield* this.authorizations.validateSettlement(event.authId, account.id, amount);
+      const auth = yield* this.#authorizations.validateSettlement(event.authId, account.id, amount);
       // Money can't move on a day before the authorization that allowed it existed.
       if (event.valueDay < auth.decidedDay) {
         return yield* Effect.fail(
@@ -645,7 +667,7 @@ export class Engine {
         );
       }
       yield* this.#idsFree(event, [event.id]);
-      const entry = this.ledger.append({
+      const entry = this.#ledger.append({
         id: event.id,
         account: account.id,
         kind: 'SETTLEMENT',
@@ -654,7 +676,7 @@ export class Engine {
         valueDay: event.valueDay,
         source: event.id,
       });
-      this.authorizations.recordSettlement(event.authId, amount, this.#day);
+      this.#authorizations.recordSettlement(event.authId, amount, this.#day);
       return { event, status: 'SETTLED', entries: [entry] } satisfies Applied;
     });
   }
@@ -670,10 +692,10 @@ export class Engine {
       const account = yield* this.#account(event.account);
       const invalid = (reason: string) =>
         Effect.fail(new ReversalTargetInvalid({ target: event.target, reason }));
-      const direct = this.ledger.find(event.target);
+      const direct = this.#ledger.find(event.target);
       const targets =
         direct === undefined
-          ? this.ledger
+          ? this.#ledger
               .forAccount(account.id)
               .filter((e) => e.source === event.target && e.id !== event.target)
           : [direct];
@@ -691,7 +713,7 @@ export class Engine {
             `value Day ${event.valueDay} is before the target's value Day ${target.valueDay}`,
           );
         }
-        const earlier = this.ledger.reversalOf(target.id);
+        const earlier = this.#ledger.reversalOf(target.id);
         if (earlier !== undefined) {
           return yield* Effect.fail(new AlreadyReversed({ target: target.id, by: earlier.source }));
         }
@@ -705,7 +727,7 @@ export class Engine {
         parts.map((p) => p.id),
       );
       const entries = parts.map(({ target, id }) =>
-        this.ledger.append({
+        this.#ledger.append({
           id,
           account: account.id,
           kind: 'REVERSAL',
@@ -765,7 +787,7 @@ export class Engine {
       day,
       events: this.#outcomes,
       accounts: this.#config.accounts.map((account) => this.#closeAccount(account, day)),
-      authorizations: this.authorizations.all(),
+      authorizations: this.#authorizations.all(),
       errors: this.#dayErrors,
       backValued: this.#backValued,
     };
@@ -781,8 +803,8 @@ export class Engine {
   /** Release every approved hold whose validity runs out at this close. */
   #expireHolds(today: Day): void {
     for (const authId of this.#expiringOn.get(today) ?? []) {
-      if (this.authorizations.get(authId)?.status === 'APPROVED') {
-        this.authorizations.recordExpiry(authId, today);
+      if (this.#authorizations.get(authId)?.status === 'APPROVED') {
+        this.#authorizations.recordExpiry(authId, today);
       }
     }
     this.#expiringOn.delete(today);
@@ -808,8 +830,8 @@ export class Engine {
       today === this.#config.lastDay ? this.#capitalize(account, today) : undefined;
     fees.push(...this.#assessFees(account, today, today, today));
     const restated = this.#restatements(account.id, today, from);
-    const closing = this.ledger.balance(account.id, { valueDay: today });
-    const activeHolds = this.authorizations.activeHolds(account.id);
+    const closing = this.#ledger.balance(account.id, { valueDay: today });
+    const activeHolds = this.#authorizations.activeHolds(account.id);
     return {
       account,
       closing,
@@ -827,8 +849,8 @@ export class Engine {
     const booked: Entry[] = [];
     for (let d = from; d <= to; d++) {
       // The day's balance without its own fee: the fee can't justify itself.
-      const netFee = this.ledger.netFees(account.id, d);
-      const balance = this.ledger.closing(account.id, d) - netFee;
+      const netFee = this.#ledger.netFees(account.id, d);
+      const balance = this.#ledger.closing(account.id, d) - netFee;
       const warranted = balance < 0;
 
       if (warranted && netFee === 0) {
@@ -844,7 +866,7 @@ export class Engine {
           continue;
         }
         booked.push(
-          this.ledger.append({
+          this.#ledger.append({
             id: `FEE:${account.id}:value-day-${d}:booked-day-${today}`,
             account: account.id,
             kind: 'FEE',
@@ -855,11 +877,11 @@ export class Engine {
           }),
         );
       } else if (!warranted && netFee !== 0) {
-        const lastFee = this.ledger
+        const lastFee = this.#ledger
           .forAccount(account.id)
           .findLast((e) => e.kind === 'FEE' && e.valueDay === d);
         booked.push(
-          this.ledger.append({
+          this.#ledger.append({
             id: `FEE-REVERSAL:${account.id}:value-day-${d}:booked-day-${today}`,
             account: account.id,
             kind: 'FEE_REVERSAL',
@@ -877,7 +899,7 @@ export class Engine {
 
   /** Interest owed for one value day on its current (restated) closing balance. Positive balances only. */
   #interestFor(account: AccountId, valueDay: Day): Minor {
-    const closing = this.ledger.balance(account, { valueDay });
+    const closing = this.#ledger.balance(account, { valueDay });
     if (closing <= 0) return 0;
     const { numerator, denominator } = this.#config.dailyInterest;
     return mulDivRoundHalfUp(closing, numerator, denominator);
@@ -941,7 +963,7 @@ export class Engine {
       throw new Error(`interest journal ${total} != daily accruals ${expected} for ${account.id}`);
     }
     if (total === 0) return undefined;
-    return this.ledger.append({
+    return this.#ledger.append({
       id: `INTEREST:${account.id}:day-${today}`,
       account: account.id,
       kind: 'INTEREST',
@@ -961,10 +983,10 @@ export class Engine {
     const restated: Restatement[] = [];
     // Net fees on days before `from` (running total), to show each day before fees.
     let fees = 0;
-    for (let d = FIRST_DAY; d < from; d++) fees += this.ledger.netFees(account, d);
+    for (let d = FIRST_DAY; d < from; d++) fees += this.#ledger.netFees(account, d);
     for (let d = from; d <= today; d++) {
-      fees += this.ledger.netFees(account, d);
-      const after = this.ledger.balance(account, { valueDay: d });
+      fees += this.#ledger.netFees(account, d);
+      const after = this.#ledger.balance(account, { valueDay: d });
       const before = reported.get(d);
       if (before !== undefined && before !== after) {
         restated.push({ valueDay: d, before, after, beforeFees: after - fees });

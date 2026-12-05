@@ -652,3 +652,5 @@ A bad config is a programming error, so it throws instead of becoming a typed bu
 - APPROVED and DECLINED carry only the shared fields, rebuilt explicitly with `baseOf`.
 
 The report's fallbacks are gone. My first splice left a fragment of the old interface behind; the type check caught it. 116 tests, replay byte-identical.
+
+**10:24 — The engine's ledger and authorization book are read-only from outside (review finding).** Both were public mutable objects, so a caller could `engine.ledger.append(...)` or record a decision behind the engine's back, skipping every check. They are now private. The `ledger` and `authorizations` getters return read-only views (`LedgerView`, `AuthorizationView`: the query methods only), enforced by the type checker. No test needed to write through them. 116 tests.
