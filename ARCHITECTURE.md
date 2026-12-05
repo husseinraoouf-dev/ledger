@@ -4,12 +4,14 @@ The core keeps two append-only logs: ledger entries and authorization records. E
 
 ## 1. Append-only at 100× volume
 
-**What broke first was not append-only. It was reads that ignored account boundaries.** In the first version, every balance, interest and authorization lookup scanned _every account's_ records.
+**Today, the first thing to break at 100× is the daily close.** It visits every account, dormant ones included, so its cost grows with the number of accounts, not with activity. Right behind it is the idempotency map, the one store _every_ incoming event reads. The fix is to close only accounts with a balance, a hold or activity, and the cut described below.
+
+**What broke first in the original version was not append-only either. It was reads that ignored account boundaries.** Every balance, interest and authorization lookup scanned _every account's_ records:
 
 | Load (events)                          | First version                 | Now   |
 | :------------------------------------- | :---------------------------- | :---- |
-| 100 accounts × 30 days (30,000)        | 220.7 s                       | 0.7 s |
-| 1,000 accounts × 6 days (60,000, 100×) | > 53 min (stopped unfinished) | 1.5 s |
+| 100 accounts × 30 days (30,000)        | 220.7 s                       | 0.8 s |
+| 1,000 accounts × 6 days (60,000, 100×) | > 53 min (stopped unfinished) | 1.7 s |
 
 Three changes fixed it, each already standard in core banking systems:
 
@@ -17,7 +19,7 @@ Three changes fixed it, each already standard in core banking systems:
 - **Keep value-dated balances as deltas.**
 - **Re-check each close only from the earliest value day an event touched.** An untouched account costs one day per close, not its history.
 
-Run time is now linear: about 24 µs per event, at 6 days and at 90.
+Run time is now linear: about 27 µs per event, at 6 days and at 90, with the control report on or off.
 
 **Where state accumulates.** Everything is kept. What matters is which state a _new operation_ still has to read:
 
@@ -31,7 +33,7 @@ Run time is now linear: about 24 µs per event, at 6 days and at 90.
 
 **The cheapest structural change is one cut day, and storage partitioned by period.** The cut day is the earliest of the last capitalization and today minus each window (back-value limit, late presentment, reversal, idempotency retention). In a database, partitions before the cut are archived, and each account's opening balance is carried forward. An operation that would need to read below the cut is refused as too old, or routed to operations.
 
-The engine already enforces this for the store every event reads. Events dated before the idempotency cut are refused (`EventTooOld`) _before_ the resend check, so the answer doesn't depend on whether an old id was archived. **Next to break:** every close still visits every account, dormant ones included.
+The engine already enforces this for the store every event reads. Events dated before the idempotency cut are refused (`EventTooOld`) _before_ the resend check, so the answer doesn't depend on whether an old id was archived.
 
 ## 2. Value-dated entries in a UAE-licensed bank
 
@@ -53,14 +55,15 @@ A back-valued entry changes days the customer, the regulator and the bank's book
 
 States: APPROVED (holding funds), DECLINED, SETTLED, EXPIRED. Every ending other than a settlement that matches its hold:
 
-| How it ends                | Real-world scenario                     | Model                                  | Behaviour I would mandate                                             |
-| :------------------------- | :-------------------------------------- | :------------------------------------- | :-------------------------------------------------------------------- |
-| **Declined**               | Insufficient funds (Auth-B)             | No hold; a status, not an error        | Final. If its balance is later restated, flag it (the control report) |
-| **Settled below the hold** | Tip adjustment, split shipment (Auth-A) | Posts it, releases the whole hold      | Follow the network: release on final clearing, keep on multi-clearing |
-| **Expired**                | Merchant never presents (hotel, fuel)   | Released at close of decision day + 7  | Expiry per network and type (Visa 5–30 days, Mastercard 7 or 30)      |
-| **Settled after expiry**   | Late presentment                        | Posted and flagged; no hold to release | Post it (the issuer still owes the network), review dispute rights    |
-| **Settlement above hold**  | Tips, fuel                              | Rejected; stays open until expiry      | Accept within a per-merchant-category tolerance                       |
-| **Merchant cancels**       | Order cancelled before clearing         | Not modelled; waits for expiry         | An authorization-reversal message releases the hold at once           |
+| How it ends                         | Real-world scenario                                              | Model                                  | Behaviour I would mandate                                             |
+| :---------------------------------- | :--------------------------------------------------------------- | :------------------------------------- | :-------------------------------------------------------------------- |
+| **Declined**                        | Insufficient funds (Auth-B)                                      | No hold; a status, not an error        | Final. If its balance is later restated, flag it (the control report) |
+| **Settled below the hold**          | Tip adjustment, split shipment (Auth-A)                          | Posts it, releases the whole hold      | Follow the network: release on final clearing, keep on multi-clearing |
+| **Expired**                         | Merchant never presents (hotel, fuel)                            | Released at close of decision day + 7  | Expiry per network and type (Visa 5–30 days, Mastercard 7 or 30)      |
+| **Settled after expiry**            | Late presentment                                                 | Posted and flagged; no hold to release | Post it (the issuer still owes the network), review dispute rights    |
+| **Settlement above hold**           | Tips, fuel                                                       | Rejected; stays open until expiry      | Accept within a per-merchant-category tolerance                       |
+| **Still approved at the end**       | Never presented within the window (Auth-B, had it been approved) | Hold stays active until day + 7        | Correct: it still reduces available. Report open holds at period end  |
+| **Merchant cancels** (not modelled) | Order cancelled before clearing                                  | Not modelled; waits for expiry         | An authorization-reversal message releases the hold at once           |
 
 Settlements to the wrong account and reused authorization ids are rejected with typed errors. A settlement with no authorization at all (Auth-Z) is rejected and nothing posts. In production the issuer may still owe the network, so it belongs in a suspense account for investigation.
 

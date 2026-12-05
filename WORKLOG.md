@@ -536,3 +536,10 @@ The fix:
   - the final view uses `ledger.netFees` instead of re-summing fee entries;
   - two index inserts that copied the whole array now push in place.
 - 103 tests; replay byte-identical.
+
+**09:39 — ARCHITECTURE touch-ups (review findings).**
+
+- **§1 now opens with what breaks first in the current design:** the daily close visits every account, dormant ones included, and the idempotency map is read by every event. Each comes with its fix. The original version's bottleneck (cross-account scans) follows as history.
+- **Current figures from today's `pnpm scale`:** 30 days 0.8 s, 100× 1.7 s, about 27 µs per event with the control report on or off. (The earlier quote was 1.5 s and 24 µs; validation and the index changed the mix slightly, and this machine varies by about 15% between runs.)
+- **§3 gains the ending the model really has:** still APPROVED at the end of the window, held until decision day + 7. Merchant cancellation is marked "not modelled".
+- Re-rendered and checked: still 3 pages.
