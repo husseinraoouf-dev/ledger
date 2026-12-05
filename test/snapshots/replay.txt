@@ -1,0 +1,141 @@
+=== Day 1 ===
+Events
+  E1   ACC-001  CREDIT AED 1200.00, value Day 1  -> BOOKED
+  E2   ACC-001  DEBIT AED 950.00, value Day 1  -> BOOKED
+ACC-001 (AED)  closing ledger 250.00  holds 0.00  available 250.00
+  fees       none
+  interest   accrual Day 1 0.10
+ACC-002 (BHD)  closing ledger 0.000  holds 0.000  available 0.000
+  fees       none
+  interest   accrual Day 1 0.000
+Authorizations
+  none
+Errors
+  none
+Back-valued entries (control report)
+  none
+
+=== Day 2 ===
+Events
+  E3   ACC-001  AUTHORIZATION Auth-A AED 200.00, value Day 2  -> APPROVED
+ACC-001 (AED)  closing ledger 250.00  holds 200.00  available 50.00
+  fees       none
+  interest   accrual Day 2 0.10
+ACC-002 (BHD)  closing ledger 0.000  holds 0.000  available 0.000
+  fees       none
+  interest   accrual Day 2 0.000
+Authorizations
+  Auth-A  APPROVED on Day 2: hold AED 200.00 active, available after hold 50.00
+Errors
+  none
+Back-valued entries (control report)
+  none
+
+=== Day 3 ===
+Events
+  E4   ACC-001  CREDIT AED 400.00, value Day 3  -> BOOKED
+ACC-001 (AED)  closing ledger 650.00  holds 200.00  available 450.00
+  fees       none
+  interest   accrual Day 3 0.26
+ACC-002 (BHD)  closing ledger 0.000  holds 0.000  available 0.000
+  fees       none
+  interest   accrual Day 3 0.000
+Authorizations
+  Auth-A  APPROVED on Day 2: hold AED 200.00 active, available after hold 50.00
+Errors
+  none
+Back-valued entries (control report)
+  none
+
+=== Day 4 ===
+Events
+  E5   ACC-001  SETTLEMENT Auth-A AED 185.00, value Day 4  -> SETTLED
+  E6   ACC-001  SETTLEMENT Auth-Z AED 180.00, value Day 4  -> REJECTED
+ACC-001 (AED)  closing ledger 465.00  holds 0.00  available 465.00
+  fees       none
+  interest   accrual Day 4 0.19
+ACC-002 (BHD)  closing ledger 0.000  holds 0.000  available 0.000
+  fees       none
+  interest   accrual Day 4 0.000
+Authorizations
+  Auth-A  SETTLED on Day 4: held AED 200.00, settled 185.00, released 15.00
+Errors
+  settlement references Auth-Z, which was never authorized; nothing posted
+Back-valued entries (control report)
+  none
+
+=== Day 5 ===
+Events
+  E7   ACC-001  DEBIT AED 620.00, value Day 2  -> BOOKED
+  E8   ACC-001  AUTHORIZATION Auth-B AED 90.00, value Day 5  -> DECLINED
+ACC-001 (AED)  closing ledger -230.00  holds 0.00  available -230.00
+  restated   Day 2 closing 250.00 -> -395.00
+  restated   Day 3 closing 650.00 -> 5.00
+  restated   Day 4 closing 465.00 -> -205.00
+  fees       fee      25.00 value Day 2
+             fee      25.00 value Day 4
+             fee      25.00 value Day 5
+  interest   adjust Day 2 -0.10, adjust Day 3 -0.26, adjust Day 4 -0.19, accrual Day 5 0.00
+ACC-002 (BHD)  closing ledger 0.000  holds 0.000  available 0.000
+  fees       none
+  interest   accrual Day 5 0.000
+Authorizations
+  Auth-A  SETTLED on Day 4: held AED 200.00, settled 185.00, released 15.00
+  Auth-B  DECLINED on Day 5: available -155.00 - 90.00 = -245.00 < 0
+Errors
+  none
+Back-valued entries (control report)
+  E7   ACC-001  -620.00  value Day 2, 3 days back  beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)
+       Auth-A was APPROVED on Day 2 (available after 50.00); with E7 known it would have been DECLINED (-570.00)
+  impact on ACC-001: 3 past day(s) restated, past-day fees -50.00, interest adjustments -0.55
+
+=== Day 6 ===
+Events
+  E9   ACC-001  REVERSAL of E7, value Day 2  -> REVERSED
+  E10  ACC-002  CREDIT BHD 10.000, value Day 5  -> BOOKED  as 3.334 + 3.333 + 3.333  (late: listed for Day 5)
+ACC-001 (AED)  closing ledger 466.03  holds 0.00  available 466.03
+  restated   Day 2 closing -395.00 -> 250.00
+  restated   Day 3 closing 5.00 -> 650.00
+  restated   Day 4 closing -205.00 -> 465.00
+  restated   Day 5 closing -230.00 -> 465.00
+  fees       refunded 25.00 value Day 2
+             refunded 25.00 value Day 4
+             refunded 25.00 value Day 5
+  interest   adjust Day 2 +0.10, adjust Day 3 +0.26, adjust Day 4 +0.19, adjust Day 5 +0.19, accrual Day 6 0.19
+  capitalized interest 1.03 credited
+ACC-002 (BHD)  closing ledger 10.008  holds 0.000  available 10.008
+  restated   Day 5 closing 0.000 -> 10.000
+  fees       none
+  interest   adjust Day 5 +0.004, accrual Day 6 0.004
+  capitalized interest 0.008 credited
+Authorizations
+  Auth-A  SETTLED on Day 4: held AED 200.00, settled 185.00, released 15.00
+  Auth-B  DECLINED on Day 5: available -155.00 - 90.00 = -245.00 < 0
+Errors
+  none
+Back-valued entries (control report)
+  E9   ACC-001  620.00  value Day 2, 4 days back  beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)
+       Auth-B was DECLINED on Day 5 (available after -245.00); with E9 known it would have been APPROVED (375.00)
+  E10  ACC-002  10.000  value Day 5, 1 day back  beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)
+  impact on ACC-001: 4 past day(s) restated, past-day fees +75.00, interest adjustments +0.74
+  impact on ACC-002: 1 past day(s) restated, past-day fees 0.000, interest adjustments +0.004
+
+=== Final view: every day as known after Day 6 ===
+ACC-001 (AED)
+  day   closing      net fees    interest
+  1         250.00        0.00        0.10
+  2         250.00        0.00        0.10
+  3         650.00        0.00        0.26
+  4         465.00        0.00        0.19
+  5         465.00        0.00        0.19
+  6         466.03        0.00        0.19
+  interest capitalized AED 1.03
+ACC-002 (BHD)
+  day   closing      net fees    interest
+  1          0.000       0.000       0.000
+  2          0.000       0.000       0.000
+  3          0.000       0.000       0.000
+  4          0.000       0.000       0.000
+  5         10.000       0.000       0.004
+  6         10.008       0.000       0.004
+  interest capitalized BHD 0.008

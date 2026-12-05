@@ -103,8 +103,10 @@ export interface BackValueException {
   readonly amount: Minor;
   /** The second approval, if the event carried one. */
   readonly approval?: Approval;
-  /** Beyond the back-value limit, and the limit is checked ('error' or 'override'). */
+  /** Value-dated further back than the back-value limit allows. */
   readonly beyondLimit: boolean;
+  /** Whether the limit is checked at all: false under 'ignore'. */
+  readonly checked: boolean;
   readonly decisions: ReadonlyArray<DecisionImpact>;
 }
 
@@ -605,9 +607,8 @@ export class Engine {
       bookingDay: first.bookingDay,
       amount,
       ...(event.approval === undefined ? {} : { approval: event.approval }),
-      beyondLimit:
-        control.beyondLimit !== 'ignore' &&
-        first.bookingDay - first.valueDay > control.backValueDays,
+      beyondLimit: first.bookingDay - first.valueDay > control.backValueDays,
+      checked: control.beyondLimit !== 'ignore',
       decisions,
     });
   }

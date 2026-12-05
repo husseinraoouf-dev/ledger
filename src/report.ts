@@ -130,9 +130,11 @@ function describeBackValued(report: DayReport, accounts: ReadonlyArray<Account>)
     const approval =
       x.approval !== undefined
         ? `approved by ${x.approval.approvedBy} (${x.approval.reason})`
-        : x.beyondLimit
-          ? 'beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)'
-          : 'within the limit';
+        : !x.beyondLimit
+          ? 'within the limit'
+          : x.checked
+            ? 'beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)'
+            : 'beyond limit: NOT CHECKED (ignore)';
     lines.push(
       `  ${x.event.id.padEnd(4)} ${x.account}  ${format(x.amount, c)}  value Day ${x.valueDay}, ${back} day${back === 1 ? '' : 's'} back  ${approval}`,
     );
@@ -182,6 +184,20 @@ export function formatDay(report: DayReport, accounts: ReadonlyArray<Account>): 
   lines.push('Back-valued entries (control report)');
   lines.push(...describeBackValued(report, accounts));
   return lines.join('\n');
+}
+
+/** The whole replay as printed by `pnpm replay`: every day's section, then the final view. */
+export function formatReplay(
+  engine: Engine,
+  reports: ReadonlyArray<DayReport>,
+  accounts: ReadonlyArray<Account>,
+  lastDay: Day,
+): string {
+  const sections = [
+    ...reports.map((report) => formatDay(report, accounts)),
+    formatFinal(engine, accounts, lastDay),
+  ];
+  return `${sections.join('\n\n')}\n`;
 }
 
 /** Every day as known after the last close: the corrected history. */

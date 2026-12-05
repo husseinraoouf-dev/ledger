@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import { Engine, type EngineConfig } from '../src/engine.ts';
 import type { Event } from '../src/events.ts';
 import type { Entry } from '../src/ledger.ts';
+import { formatDay } from '../src/report.ts';
 
 const config: EngineConfig = {
   accounts: [
@@ -647,7 +648,7 @@ describe('Engine: back-valuation control', () => {
 
   it.effect('override posts and flags; ignore posts and does not check', () =>
     Effect.gen(function* () {
-      for (const [beyondLimit, flagged] of [
+      for (const [beyondLimit, checked] of [
         ['override', true],
         ['ignore', false],
       ] as const) {
@@ -658,7 +659,15 @@ describe('Engine: back-valuation control', () => {
         yield* engine.submit(credit('C1', 1, '100.00'));
         yield* engine.submit(debit('D1', 4, '40.00', 2)); // 2 days back, no approval
         expect(engine.ledger.find('D1')?.valueDay).toBe(2); // never moved
-        expect(engine.closeDay().backValued.map((x) => x.beyondLimit)).toEqual([flagged]);
+        const [flag] = engine.closeDay().backValued;
+        // Beyond the limit either way; only 'override' checks it.
+        expect(flag).toMatchObject({ beyondLimit: true, checked });
+        const line = formatDay(engine.reports.at(-1)!, config.accounts);
+        expect(line).toContain(
+          checked
+            ? 'beyond limit: OVERRIDE, NO SECOND APPROVAL (flagged)'
+            : 'beyond limit: NOT CHECKED (ignore)',
+        );
       }
     }),
   );

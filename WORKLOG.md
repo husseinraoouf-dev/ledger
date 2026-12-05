@@ -482,3 +482,11 @@ The fix:
 - `#post` rejects an `instalments` value that isn't a whole number from 1 up to the amount in minor units, so no part can be zero. All of this happens before anything is written.
 - Signed amounts remain only on ledger entries, which the engine writes itself.
 - Three tests: every event type refuses "-100.00", "+100.00", "0.00" and "0" and nothing moves; invalid instalment counts are refused; the BHD split is refused with nothing written. 101 tests, replay byte-identical.
+
+**09:34 — Control report under 'ignore', and the whole replay pinned (review findings).**
+
+- **Bug:** under `beyondLimit: 'ignore'`, the report printed "within the limit" for entries that were beyond it, because `beyondLimit` was forced to false when the limit wasn't checked. It now records the two facts separately: `beyondLimit` (always computed) and `checked` (false under 'ignore'). The report prints `beyond limit: NOT CHECKED (ignore)`. The existing test now also checks the printed line.
+- **Gap that let it through:** no test looked at the printed report. Moved the replay's formatting into `formatReplay` (in `report.ts`; `replay.ts` just calls it), and added `test/replay.test.ts`. It compares the full output with `test/snapshots/replay.txt`, line for line.
+  - Checked that it bites: changing 466.03 to 466.04 in the snapshot makes it fail.
+  - Regenerate after an intended change with `pnpm test -u`.
+- The `replay.ts` header now lists everything the replay prints. 102 tests, replay byte-identical.
